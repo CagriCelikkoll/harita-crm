@@ -256,10 +256,10 @@ Ayarlar → WhatsApp (Meta) sayfasının üstündeki **Kurulum adımları**:
 
 **hello_world bizim kurallarımıza göre:** başlık (metin) "Hello World", gövde ve altbilgi metinleri var; değişken ve
 buton yok. Uygulamanın kuralları: şablon onaylı olmalı; medya başlık, dinamik URL butonu gibi parçalar desteklenmez;
-**Pazarlama (Marketing) kategorisindeki şablonda abonelikten çıkma (hızlı yanıt) butonu zorunludur.** Bu yüzden:
+**Pazarlama (Marketing) kategorisindeki şablonda abonelikten çıkma şartı vardır:** çıkış butonu, ya da alt bilgide / gövdenin son satırında "RET yazın" gibi bir talimat. Bu yüzden:
 
 - `hello_world` **Hizmet (Utility)** kategorisindeyse → **kullanılabilir**, doğrudan 5b'ye geçin.
-- **Pazarlama** kategorisindeyse → **kullanılamaz** ("Pazarlama şablonunda abonelikten çıkma (hızlı yanıt) butonu yok").
+- **Pazarlama** kategorisindeyse ve ikisi de yoksa → **kullanılamaz** ("Pazarlama şablonunda RET butonu ya da 'RET yazın' talimatı yok").
 
 `hello_world`'ün kategorisini resmi belgede **doğrulayamadım**; uygulamadaki listede yazar. Kullanılamazsa:
 

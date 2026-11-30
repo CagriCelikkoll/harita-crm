@@ -171,6 +171,86 @@ const sade = (s: string) =>
 
 const OPT_OUT_TURU = /OPT_?OUT/;
 
+/** RET ile fiil arasına girebilen tek kelime. Başka bir kelime araya giremez. */
+export const RET_ARA_KELIMELERI = ["kelimesini", "yazısını", "diye", "olarak"] as const;
+/** RET'ten hemen sonra kabul edilen fiiller. */
+export const RET_FIILLERI = [
+  "yazın",
+  "yazınız",
+  "yazabilirsiniz",
+  "yazarak",
+  "yazarsanız",
+  "gönderin",
+  "gönderiniz",
+  "gönderebilirsiniz",
+  "göndererek",
+  "gönderirseniz",
+] as const;
+/** Aynı cümlede bunlardan biri varsa talimat düşer. */
+export const RET_OLUMSUZLARI = [
+  "yazmayın",
+  "yazmasanız",
+  "yazmamanız",
+  "yazmanız",
+  "göndermeyin",
+  "göndermeseniz",
+  "gerekmez",
+  "etmeyin",
+  "edildi",
+  "edildiyse",
+  "olduysa",
+] as const;
+/** RET'ten hemen sonraki kelime bu köklerle başlarsa RET isimdir ("olarak" ara kelime olduğu için hariç). */
+export const RET_ISIM_KOKLERI = ["edil", "ol", "oran"] as const;
+
+const sadeKume = (liste: readonly string[]) => new Set(liste.map((k) => sade(k)));
+const RET_ARA = sadeKume(RET_ARA_KELIMELERI);
+const RET_FIIL = sadeKume(RET_FIILLERI);
+const RET_OLUMSUZ = sadeKume(RET_OLUMSUZLARI);
+const RET_ISIM = RET_ISIM_KOKLERI.map((k) => sade(k));
+const ADRES = /\b(?:https?:\/\/|www\.)\S+/gi;
+
+/** Sade cümlede: bağımsız ret, isteğe bağlı tek ara kelime, izinli fiil. */
+export const RET_TALIMAT_DESENI = new RegExp(
+  String.raw`(?:^|\s)ret(?:\s+(?:${[...RET_ARA].join("|")}))?\s+(?:${[...RET_FIIL].join("|")})(?=\s|$)`,
+);
+
+export const PAZARLAMA_RET_YOK = "Pazarlama şablonunda RET butonu ya da 'RET yazın' talimatı yok";
+
+function cumleKelimeleri(metin: string): string[][] {
+  return metin
+    .replace(ADRES, " ")
+    .split(/[.?!;:]+/)
+    .map((cumle) => sade(cumle).split(/[^a-z0-9]+/).filter(Boolean))
+    .filter((kelimeler) => kelimeler.length > 0);
+}
+
+function retIsimMi(kelime: string | undefined): boolean {
+  if (!kelime || RET_ARA.has(kelime) || RET_FIIL.has(kelime)) return false;
+  return RET_ISIM.some((kok) => kelime.startsWith(kok));
+}
+
+export function retTalimatiVarMi(metin: string | null | undefined): boolean {
+  if (!metin?.trim()) return false;
+  for (const kelimeler of cumleKelimeleri(metin)) {
+    if (kelimeler.some((k) => RET_OLUMSUZ.has(k))) continue;
+    for (let i = 0; i < kelimeler.length; i++) {
+      if (kelimeler[i] !== "ret" || retIsimMi(kelimeler[i + 1])) continue;
+      const ara = RET_ARA.has(kelimeler[i + 1] ?? "");
+      const aday = kelimeler.slice(i, i + (ara ? 3 : 2)).join(" ");
+      if (RET_TALIMAT_DESENI.test(aday)) return true;
+    }
+  }
+  return false;
+}
+
+const sonSatir = (metin: string) =>
+  metin
+    .split(/\r?\n/)
+    .map((s) => s.trim())
+    .filter(Boolean)
+    .at(-1) ?? "";
+
 export function cikisButonuMu(buton: { type: string; text?: string }): boolean {
   const tur = buton.type.toUpperCase();
   if (OPT_OUT_TURU.test(tur)) return true;
@@ -214,12 +294,15 @@ export function medyaBaslikRozeti(baslikBicimi: string | null | undefined): { et
 /**
  * Şablonu kampanya açısından çözümler. Metin başlık ve gövde değişkenleri ile tek görselli (IMAGE) başlık desteklenir
  * (görsel kampanyada yüklenir); video/belge başlık, konum, dinamik URL butonu, kopyalanabilir kod, katalog/akış gibi
- * parametre isteyen bileşenler desteklenmez. Pazarlama şablonunda abonelikten çıkma butonu zorunludur (kapatılamaz).
+ * parametre isteyen bileşenler desteklenmez. Pazarlama şablonunda abonelikten çıkma şartı kapatılamaz:
+ * çıkış butonu, ya da alt bilgide / gövdenin son satırında RET talimatı. Kampanya, tekil gönderim ve
+ * konuşmayı yeniden başlatma hep bu sonucun destekNedeni alanına bakar.
  */
 export function sablonCozumle(s: { kategori: string; durum: string; bilesenler: MetaSablonBileseni[] }): SablonCozumu {
   const degiskenler: SablonDegiskeni[] = [];
   const nedenler: string[] = [];
   let abonelikButonu = false;
+  let retTalimati = false;
   let baslikBicimi: string | null = null;
   for (const b of s.bilesenler) {
     const tur = b.type.toUpperCase();
@@ -232,6 +315,7 @@ export function sablonCozumle(s: { kategori: string; durum: string; bilesenler: 
       for (const m of (b.text ?? "").matchAll(DEGISKEN_DESENI)) {
         if (!degiskenler.some((d) => d.bilesen === "body" && d.ad === m[1])) degiskenler.push({ bilesen: "body", ad: m[1] });
       }
+      if (retTalimatiVarMi(sonSatir(b.text ?? ""))) retTalimati = true;
     } else if (tur === "BUTTONS") {
       for (const buton of b.buttons ?? []) {
         const bt = buton.type.toUpperCase();
@@ -239,12 +323,14 @@ export function sablonCozumle(s: { kategori: string; durum: string; bilesenler: 
         if (bt === "URL" && buton.url && DEGISKEN_VAR.test(buton.url)) nedenler.push("Dinamik URL butonu desteklenmiyor");
         if (!["QUICK_REPLY", "URL", "PHONE_NUMBER"].includes(bt) && !OPT_OUT_TURU.test(bt)) nedenler.push(`${bt} butonu desteklenmiyor`);
       }
-    } else if (tur !== "FOOTER") {
+    } else if (tur === "FOOTER") {
+      if (retTalimatiVarMi(b.text)) retTalimati = true;
+    } else {
       nedenler.push(`${tur} bileşeni desteklenmiyor`);
     }
   }
-  if (s.kategori.toUpperCase() === "MARKETING" && !abonelikButonu) {
-    nedenler.unshift("Pazarlama şablonunda abonelikten çıkma (hızlı yanıt) butonu yok");
+  if (s.kategori.toUpperCase() === "MARKETING" && !abonelikButonu && !retTalimati) {
+    nedenler.unshift(PAZARLAMA_RET_YOK);
   }
   if (s.durum.toUpperCase() !== "APPROVED") nedenler.unshift(`Şablon onaylı değil (${s.durum})`);
   return { degiskenler, abonelikButonu, baslikBicimi, destekNedeni: nedenler.length ? [...new Set(nedenler)].join("; ") : null };

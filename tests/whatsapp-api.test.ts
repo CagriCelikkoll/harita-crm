@@ -3,7 +3,7 @@
 // (sahte Graph istemcisi), şablon senkronu ve kampanyada kullanılabilirlik. Numara başına (çoklu numara:
 // tests/coklu-numara.test.ts).
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { limitKatmaniSayisi, PAZARLAMA_RET_YOK, sablonCozumle } from "@/lib/whatsapp-api";
+import { limitKatmaniSayisi, PAZARLAMA_RET_YOK, retTalimatiVarMi, sablonCozumle } from "@/lib/whatsapp-api";
 import type { TenantContext } from "@/server/repo/baglam";
 
 const oturum = vi.hoisted(() => ({ ctx: null as TenantContext | null }));
@@ -89,6 +89,31 @@ describe("sabitler ve şablon çözümleme", () => {
     expect(talimatli([{ type: "BODY", text: "Duyuru\nAlmak istemiyorsanız ret YAZINIZ." }]).destekNedeni).toBeNull();
     expect(talimatli([{ type: "BODY", text: "RET gönderin\nİyi günler" }]).destekNedeni).toBe(PAZARLAMA_RET_YOK);
     expect(talimatli([{ type: "BODY", text: "Kampanya" }, { type: "FOOTER", text: "RET" }]).destekNedeni).toBe(PAZARLAMA_RET_YOK);
+    for (const metin of [
+      "Mesaj almak istemiyorsanız RET yazın.",
+      "RET YAZINIZ",
+      "İstemiyorsanız RET yazarak çıkabilirsiniz",
+      "RET yazarsanız size bir daha mesaj göndermeyiz",
+      "RET kelimesini gönderin",
+      "Abonelikten çıkmak için RET diye yazın",
+    ]) {
+      expect(retTalimatiVarMi(metin), metin).toBe(true);
+    }
+    for (const metin of [
+      "Başvurunuz RET edildiyse bize yazın",
+      "Kredi RET olduysa bize yazınız",
+      "RET oranı düşük, yazın",
+      "RET. Bize yazın",
+      "Talebiniz RET mi? Bize yazın",
+      "RET yazın, ama yazmasanız da olur",
+      "RET etmeyin, sorularınızı bize yazın",
+      "RET yazmanız gerekmez",
+      "https://ornek.com/ret/yazin",
+      "RETURN yazın",
+      "R E T yazın",
+    ]) {
+      expect(retTalimatiVarMi(metin), metin).toBe(false);
+    }
     // Hizmet şablonunda buton aranmaz; adlandırılmış parametreler.
     expect(sablonCozumle({ kategori: "UTILITY", durum: "APPROVED", bilesenler: [{ type: "BODY", text: "Sayın {{ad}}" }] })).toMatchObject({
       degiskenler: [{ bilesen: "body", ad: "ad" }],

@@ -136,7 +136,7 @@ describe("özet", () => {
   it("kullanılamayan şablon (abonelikten çıkma butonu yok) reddedilir; WhatsApp kampanyasını yalnızca yönetici başlatır", async () => {
     const { ctx, sablon } = await kur("Kural");
     kisiler(ctx, [{ tel: "0532 000 00 01" }]);
-    expect(() => kampanyaOzeti(ctx, girdi(sablon("butonsuz_pazarlama").id))).toThrow(/abonelikten çıkma/);
+    expect(() => kampanyaOzeti(ctx, girdi(sablon("butonsuz_pazarlama").id))).toThrow(/RET butonu ya da 'RET yazın' talimatı yok/);
     const uye = kullaniciOlustur("KuralUye");
     db.$client.prepare("insert into memberships (user_id, tenant_id, rol) values (?, ?, 'uye')").run(uye.id, ctx.tenantId);
     const uyeCtx = baglamUret(uye.id, ctx.tenantId)!;

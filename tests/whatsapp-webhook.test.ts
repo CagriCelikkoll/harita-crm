@@ -19,6 +19,7 @@ import { isciTuru } from "@/server/servisler/isci";
 import { kampanyaBaslat, kampanyaOzeti } from "@/server/servisler/kampanya";
 import * as wa from "@/server/servisler/whatsapp-api";
 import { mockWhatsappSifirla } from "@/server/whatsapp-api/mock";
+import { sablonCozumle } from "@/lib/whatsapp-api";
 import { GET, POST } from "@/app/api/whatsapp/webhook/[kimlik]/route";
 import { kiraciOlustur } from "./yardimci/fabrika";
 import { tekNumara } from "./yardimci/numara";
@@ -244,6 +245,31 @@ describe("gelen iletiler", () => {
     await buton(3, { type: "button", button: { payload: "QR_7f3a9d", text: "Bilgi almak istiyorum" } }); // ret değil
     expect(kisiler.map((x) => kayitGetir(k.ctx, x.id)?.iletiIzni)).toEqual(["ret", "ret", "ret", "bekliyor"]);
     expect(olaylariListele(k.ctx, kisiler[0].id).some((o) => o.aciklama?.includes("abonelikten çıkma butonuna dokundu"))).toBe(true);
+  });
+
+  it("alt bilgide RET talimatı olan şablona verilen 'RET' yanıtı ret olarak işlenir", async () => {
+    expect(
+      sablonCozumle({
+        kategori: "MARKETING",
+        durum: "APPROVED",
+        bilesenler: [
+          { type: "BODY", text: "Yeni portföy hazır." },
+          { type: "FOOTER", text: "Listeden çıkmak için RET yazın" },
+        ],
+      }).destekNedeni,
+    ).toBeNull();
+    const k = await kur("RetTalimat");
+    const [kisi] = kisileriEkle(k.ctx, [{ kaynak: "elle", ekTelefon: "0532 555 00 01" }], "x");
+    await gonder(
+      k,
+      gelen(
+        k,
+        { from: "905325550001", type: "text", text: { body: "RET" }, context: { id: "wamid.SABLON-RET-TALIMAT" } },
+        { wa_id: "905325550001" },
+      ),
+    );
+    expect(kayitGetir(k.ctx, kisi.id)?.iletiIzni).toBe("ret");
+    expect(olaylariListele(k.ctx, kisi.id).some((o) => o.aciklama?.includes("WhatsApp'ta ret yazdı"))).toBe(true);
   });
 
   it("reklamdan gelen yeni kişi: meta_reklam kaydı, WhatsApp izni YOK (reklam pazarlama izni sayılmaz), bireysel, pencere 72 saat; aynı numara ikinci kez çift kayıt açmaz; tekrar webhook tek olay", async () => {

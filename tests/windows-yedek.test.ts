@@ -90,6 +90,46 @@ describe.skipIf(!psVar)("windows yedek betikleri", () => {
     }
   });
 
+  it("ls -l yalnızca tam arşiv adını alır; boyut uyuşmazsa dosya silinir", () => {
+    const betik = path.join(KOK, "yedek-cek.ps1");
+    const cikti = path.join(os.tmpdir(), `harita-ls-${process.pid}.txt`);
+    const deneme = path.join(os.tmpdir(), `harita-boyut-${process.pid}.bin`);
+    const govde = [
+      "$ErrorActionPreference = 'Stop'",
+      `. '${betik.replace(/'/g, "''")}' -Sunucu localhost`,
+      "$liste = @'",
+      "-rw-r-----    1 harita   yedekci      4096 Nov 30 06:33 harita-20261130.tar.gpg",
+      "-rw-------    1 harita   yedekci       128 Nov 30 06:33 harita-20261130.tar.gpg.gecici",
+      "-rw-rw----    1 harita   yedekci        32 Nov 30 06:33 .son-cekme",
+      "notlar.txt",
+      "'@",
+      "$arsiv = @(Get-UzakArsivler -Liste $liste)",
+      "if ($arsiv.Count -ne 1) { throw \"adet $($arsiv.Count)\" }",
+      "if ($arsiv[0].Ad -ne 'harita-20261130.tar.gpg' -or $arsiv[0].Boyut -ne 4096) { throw 'ayristirma' }",
+      `$deneme = '${deneme.replace(/'/g, "''")}'`,
+      "[System.IO.File]::WriteAllBytes($deneme, (New-Object byte[] 4))",
+      "Test-IndirmeBoyutu -Yol $deneme -Beklenen 4",
+      "if (-not (Test-Path -LiteralPath $deneme)) { throw 'dosya durmali' }",
+      "$silindi = $false",
+      "try { Test-IndirmeBoyutu -Yol $deneme -Beklenen 9 } catch { $silindi = $true }",
+      "if (-not $silindi -or (Test-Path -LiteralPath $deneme)) { throw 'uyusmazlik silinmedi' }",
+      "$utf8 = New-Object System.Text.UTF8Encoding $false",
+      `[System.IO.File]::WriteAllText('${cikti.replace(/'/g, "''")}', 'tamam', $utf8)`,
+      "",
+    ].join("\r\n");
+    const denetci = path.join(os.tmpdir(), `harita-ps-ls-${process.pid}.ps1`);
+    fs.writeFileSync(denetci, `\uFEFF${govde}`, "utf8");
+    try {
+      const r = spawnSync(powershell, ["-NoProfile", "-File", denetci], { encoding: "utf8" });
+      expect(r.status, `${r.stdout}\n${r.stderr}`).toBe(0);
+      expect(fs.readFileSync(cikti, "utf8")).toBe("tamam");
+    } finally {
+      fs.rmSync(denetci, { force: true });
+      fs.rmSync(cikti, { force: true });
+      fs.rmSync(deneme, { force: true });
+    }
+  });
+
   it("gorev-kaydet.ps1 sözdizimi geçerli; haftalık, oturum açılışı, uyandırmama", () => {
     const dosya = path.join(KOK, "gorev-kaydet.ps1");
     const kaynak = fs.readFileSync(dosya, "utf8");
@@ -100,6 +140,8 @@ describe.skipIf(!psVar)("windows yedek betikleri", () => {
     expect(kaynak).toContain("-AtLogOn");
     expect(kaynak).toContain("-WakeToRun:$false");
     expect(kaynak).toContain("-StartWhenAvailable");
+    expect(kaynak).toContain("-WindowStyle Hidden");
+    expect(kaynak).toContain("-NonInteractive");
     expect(kaynak).not.toMatch(/\d{1,3}(\.\d{1,3}){3}/);
     expect(kaynak).not.toContain("BEGIN OPENSSH PRIVATE KEY");
   });

@@ -95,7 +95,7 @@ opt-out** düğmesi, **Submit**. Onayı beklersiniz.
 **Demoda:** Şablonlar hazır (Meta tarafı atlanır). **Mesaj şablonları** → **Meta'dan yenile** → "Şablonlar yenilendi."
 
 - `kampanya_tanitim`: **Kullanılabilir**. Provada bunu kullanacaksınız.
-- `butonsuz_pazarlama`: **Kullanılamaz**, "abonelikten çıkma (hızlı yanıt) butonu yok". OFIS-GUNU 8. adımın hata
+- `butonsuz_pazarlama`: **Kullanılamaz**, "Pazarlama şablonunda RET butonu ya da 'RET yazın' talimatı yok". OFIS-GUNU 8. adımın hata
   tablosundaki durum tam olarak budur.
 
 ---

@@ -225,7 +225,7 @@ kilidi yok ✓.
 
 | Olası hata | Çözüm |
 |---|---|
-| Şablon "Kullanılamaz: abonelikten çıkma (hızlı yanıt) butonu yok" | Düğmeyi ekleyip yeni şablon gönderin. |
+| Şablon "Kullanılamaz: Pazarlama şablonunda RET butonu ya da 'RET yazın' talimatı yok" | Çıkış düğmesi ekleyin ya da alt bilgiye / gövdenin son satırına "RET yazın" yazıp yeni şablon gönderin. |
 | Şablon reddedildi | Gövdeyi sadeleştirin (bağlantı, indirim vaadi, büyük harf yok), yeni adla gönderin. |
 | Onay gün içinde gelmedi | `hello_world` **Kullanılabilir** görünüyorsa onunla deneyin (GERCEK-KURULUM.md 5a). |
 
