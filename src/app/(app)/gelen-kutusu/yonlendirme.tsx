@@ -9,6 +9,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { bildir } from "@/components/bildirim";
 import { DonerGosterge } from "@/components/arayuz/doner-gosterge";
+import { Dugme, dugmeSinifi, MENU_OGESI_SINIFI } from "@/components/arayuz/dugme";
 import { telefonBicimle } from "@/lib/adres-normal";
 import { apiIstek } from "@/lib/api-istemci";
 import { useDisariTiklama } from "@/lib/disari-tiklama";
@@ -17,8 +18,6 @@ import { telefonlaParcala, YENI_KISI_ON_DOLUM, yerelTelefon, type BulunanTelefon
 import type { YonlendirmeBilgisi } from "@/server/servisler/yonlendirme";
 
 const SablonGonderPenceresi = dynamic(() => import("./sablon-gonder-penceresi").then((m) => m.SablonGonderPenceresi), { ssr: false });
-
-const MENU_OGESI = "rounded-md px-3 py-2 text-left max-sm:min-h-11 hover:bg-uzerine-gelme active:bg-basili disabled:cursor-not-allowed disabled:opacity-50 disabled:hover:bg-transparent";
 
 /** Gelen mesaj metni: numaralar menülü düğme, geri kalanı düz metin. */
 export function NumaraliMetin(props: { metin: string; sohbetId: string; onSohbetAc: (id: string) => void }) {
@@ -132,34 +131,34 @@ function NumaraMenusu(props: { telefon: BulunanTelefon; sohbetId: string; onSohb
           )}
           {hata && <span className="px-3 py-2 text-xs text-tehlike">{hata}</span>}
           {bilgi?.kayit && (
-            <Link role="menuitem" href={`/kayitlar?grup=tum&secili=${bilgi.kayit.id}`} className={MENU_OGESI}>
+            <Link role="menuitem" href={`/kayitlar?grup=tum&secili=${bilgi.kayit.id}`} className={`${dugmeSinifi("metin")} ${MENU_OGESI_SINIFI}`}>
               Kayıtlarda aç <span className="text-xs text-soluk">({bilgi.kayit.ad})</span>
             </Link>
           )}
           {bilgi && !bilgi.kayit && (
-            <button type="button" role="menuitem" className={MENU_OGESI} onClick={kisiEkle}>
+            <Dugme tur="metin" role="menuitem" className={MENU_OGESI_SINIFI} onClick={kisiEkle}>
               Kişi olarak ekle
-            </button>
+            </Dugme>
           )}
           {bilgi && (
-            <button
-              type="button"
+            <Dugme
+              tur="metin"
               role="menuitem"
-              className={MENU_OGESI}
+              className={`${MENU_OGESI_SINIFI} !flex-col !items-start`}
               onClick={() => {
                 setAcik(false);
                 setPencere(true);
               }}
             >
               Şablon gönder
-              <span className="block text-xs text-soluk">
+              <span className="text-xs font-normal text-soluk">
                 Bugün kalan hakkınız: {bilgi.kalanHak} / {TEKIL_GUNLUK_SINIR}
               </span>
-            </button>
+            </Dugme>
           )}
-          <button type="button" role="menuitem" className={MENU_OGESI} onClick={() => void kopyala()}>
+          <Dugme tur="metin" role="menuitem" className={MENU_OGESI_SINIFI} onClick={() => void kopyala()}>
             Kopyala
-          </button>
+          </Dugme>
         </span>
       )}
       {pencere && bilgi && (

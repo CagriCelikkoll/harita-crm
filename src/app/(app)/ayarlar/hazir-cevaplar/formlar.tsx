@@ -1,6 +1,7 @@
 "use client";
 // Ayarlar → Hazır cevaplar: ekleme formu ve listedeki satır (düzenle / sil).
 import { useActionState, useRef, useState } from "react";
+import { Dugme } from "@/components/arayuz/dugme";
 import { EmojiSecici } from "@/components/arayuz/emoji-secici";
 import { KaydetCubugu } from "@/components/arayuz/kart";
 import { SonucMesaji } from "@/components/bildirim";
@@ -118,13 +119,13 @@ export function HazirCevapFormu(props: {
       </fieldset>
       <KaydetCubugu aciklama="Hazır cevap yalnızca 24 saatlik pencere açıkken serbest metin olarak gönderilebilir.">
         {props.onVazgec && (
-          <button type="button" className="dugme" onClick={props.onVazgec} disabled={bekliyor}>
+          <Dugme onClick={props.onVazgec} disabled={bekliyor}>
             Vazgeç
-          </button>
+          </Dugme>
         )}
-        <button type="submit" className="dugme-ana" disabled={bekliyor}>
+        <Dugme type="submit" tur="ana" disabled={bekliyor}>
           {props.cevap ? "Kaydet" : "Ekle"}
-        </button>
+        </Dugme>
       </KaydetCubugu>
     </form>
   );
@@ -149,14 +150,14 @@ export function HazirCevapSatiri(props: { cevap: HazirCevapDto; yonetici: boolea
       </div>
       {props.yonetici && (
         <div className="flex items-center gap-2">
-          <button type="button" className="dugme dugme-kucuk" onClick={() => setDuzenle(true)}>
+          <Dugme tur="metin" onClick={() => setDuzenle(true)}>
             Düzenle
-          </button>
+          </Dugme>
           <form action={silEylemi} onSubmit={(e) => !confirm(`"${cevap.baslik}" silinsin mi?`) && e.preventDefault()}>
             <input type="hidden" name="id" value={cevap.id} />
-            <button type="submit" className="dugme dugme-kucuk text-tehlike" disabled={siliniyor}>
+            <Dugme type="submit" tur="metin" className="!text-tehlike" disabled={siliniyor}>
               Sil
-            </button>
+            </Dugme>
           </form>
           {silDurumu.hata && <span className="text-xs text-tehlike">{silDurumu.hata}</span>}
         </div>

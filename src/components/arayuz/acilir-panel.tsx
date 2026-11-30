@@ -7,6 +7,7 @@
 // Panel düğmeye hizalanır (panelSinifi, ör. right-0); ekranın kenarından taşacaksa açılınca görünür alana kaydırılır
 // (dar ekranda düğme solda kalınca sağa hizalı panel sola, ekran dışına taşıyordu).
 import { useId, useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { Dugme } from "@/components/arayuz/dugme";
 import { useDisariTiklama } from "@/lib/disari-tiklama";
 
 /** Panelin görünür alana girmesi için yatay kaydırma (px). Saf işlev: `kenar` ekran kenarından bırakılan boşluk. */
@@ -89,14 +90,14 @@ export function AcilirPanel(props: { dugme: ReactNode; panelSinifi: string; chil
 
   return (
     <div ref={kok} className="relative">
-      <button ref={dugme} type="button" className="dugme" aria-expanded={acik} aria-controls={panelId} onClick={() => setAcik((x) => !x)}>
+      <Dugme ref={dugme} aria-expanded={acik} aria-controls={panelId} onClick={() => setAcik((x) => !x)}>
         {props.dugme}
         {degisti && (
           <span className="size-2 rounded-full bg-uyari" title="Uygulanmamış değişiklik var">
             <span className="sr-only">(uygulanmamış değişiklik var)</span>
           </span>
         )}
-      </button>
+      </Dugme>
       <div
         ref={panel}
         id={panelId}
@@ -118,9 +119,9 @@ export function AcilirPanel(props: { dugme: ReactNode; panelSinifi: string; chil
         {degisti && (
           <p className="mb-3 flex flex-wrap items-center justify-between gap-2 rounded-md bg-uyari-acik px-3 py-2 text-xs text-uyari" role="status">
             Uygulanmamış değişiklik var: listeye yansıması için &quot;Uygula&quot;ya basın.
-            <button type="button" className="dugme-metin !text-uyari" onClick={geriAl}>
+            <Dugme tur="metin" className="!text-uyari" onClick={geriAl}>
               Geri al
-            </button>
+            </Dugme>
           </p>
         )}
         {props.children}

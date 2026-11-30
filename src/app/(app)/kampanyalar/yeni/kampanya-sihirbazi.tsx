@@ -12,6 +12,7 @@
 // - WhatsApp (API): onaylı şablon + değişken eşleme; özet test modunu, Meta limitinin payını ve tahmini Meta ücretini
 //   (yalnızca yönetici) gösterir.
 import { DonerGosterge } from "@/components/arayuz/doner-gosterge";
+import { Dugme } from "@/components/arayuz/dugme";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useState, type ReactNode } from "react";
@@ -456,15 +457,9 @@ export function KampanyaSihirbazi(props: {
 
         {onizlemeVar && (
           <aside aria-label="Mesaj önizlemesi" className="flex min-w-0 flex-col gap-3 lg:sticky lg:top-4">
-            <button
-              type="button"
-              className="dugme lg:hidden"
-              aria-expanded={onizlemeAcik}
-              aria-controls="sihirbaz-onizleme"
-              onClick={() => setOnizlemeAcik((a) => !a)}
-            >
+            <Dugme className="lg:hidden" aria-expanded={onizlemeAcik} aria-controls="sihirbaz-onizleme" onClick={() => setOnizlemeAcik((a) => !a)}>
               {onizlemeAcik ? "Önizlemeyi gizle" : "Önizlemeyi göster"}
-            </button>
+            </Dugme>
             <div id="sihirbaz-onizleme" className={`${onizlemeAcik ? "flex" : "hidden"} flex-col gap-3 lg:flex`}>
               {wa ? (
                 <>

@@ -14,7 +14,7 @@
 // Gönderimi geri al (kullanıcı tercihi): metin ve dosya GERI_AL_MS tarayıcıda bekler (lib/geri-al).
 import { DonerGosterge } from "@/components/arayuz/doner-gosterge";
 import { EmojiSecici } from "@/components/arayuz/emoji-secici";
-import { Dugme } from "@/components/arayuz/dugme";
+import { Dugme, YAZMA_ARAC_SINIFI, YazmaAracEtiketi } from "@/components/arayuz/dugme";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { bildir } from "@/components/bildirim";
@@ -516,7 +516,7 @@ function SohbetSatiri(props: {
         onClick={() => (secimde ? props.onIsaretle?.(s.id) : props.onSec(s.id))}
         aria-current={!secimde && props.secili ? "true" : undefined}
         aria-pressed={secimde ? Boolean(props.isaretli) : undefined}
-        className={`flex w-full items-start gap-3 border-b border-cizgi px-4 py-3 text-left ${secimde ? (props.isaretli ? "satir-secili" : "satir") : props.secili ? "satir-secili" : "satir"}`}
+        className={`flex w-full items-start gap-3 border-b border-cizgi px-4 py-3 text-left active:bg-basili ${secimde ? (props.isaretli ? "satir-secili" : "satir") : props.secili ? "satir-secili" : "satir"}`}
       >
         {secimde && (
           // Görsel onay kutusu: dokunma hedefi satırın kendisi (düğme); ekran okuyucu aria-pressed'i okur.
@@ -633,11 +633,11 @@ function SohbetEkrani(props: {
           görünür alanın altına inmez. */}
       <div className="kart flex min-w-0 flex-col !p-0 lg:h-[calc(100dvh-9rem)] lg:min-h-[520px]">
         <header className="flex flex-wrap items-center gap-3 border-b border-cizgi px-4 py-3">
-          <button type="button" className="dugme-kucuk lg:hidden" onClick={props.onGeri}>
+          <button type="button" className="dugme-kucuk rounded-lg hover:bg-uzerine-gelme active:bg-basili lg:hidden" onClick={props.onGeri}>
             ← Sohbetler
           </button>
           <div className="flex min-w-0 flex-[1_1_14rem] flex-col">
-            <Link href={`/kayitlar?grup=tum&secili=${s.leadId}`} className="truncate font-semibold text-ana-koyu hover:underline">
+            <Link href={`/kayitlar?grup=tum&secili=${s.leadId}`} className="truncate font-semibold text-ana-koyu hover:underline active:text-metin">
               {s.ad}
             </Link>
             <span className="text-xs text-soluk">
@@ -646,7 +646,7 @@ function SohbetEkrani(props: {
             {s.yonlendiren && (
               <span className="text-xs text-soluk">
                 {s.yonlendiren.sohbetId ? (
-                  <button type="button" className="underline hover:text-metin" onClick={() => props.onSohbetAc(s.yonlendiren!.sohbetId!)}>
+                  <button type="button" className="rounded-md underline hover:bg-uzerine-gelme hover:text-metin active:bg-basili" onClick={() => props.onSohbetAc(s.yonlendiren!.sohbetId!)}>
                     {s.yonlendiren.metin}
                   </button>
                 ) : (
@@ -672,7 +672,7 @@ function SohbetEkrani(props: {
               </option>
             ))}
           </select>
-          <button type="button" className="dugme-kucuk" onClick={() => void guncelle({ durum: s.durum === "acik" ? "kapali" : "acik" })}>
+          <button type="button" className="dugme-kucuk rounded-lg hover:bg-uzerine-gelme active:bg-basili" onClick={() => void guncelle({ durum: s.durum === "acik" ? "kapali" : "acik" })}>
             {s.durum === "acik" ? "Kapat" : "Yeniden aç"}
           </button>
           {props.yonetici && (
@@ -1136,12 +1136,12 @@ function GeriAlCubugu(props: { bekleyen: Bekleyen<BekleyenGonderim>; onGeriAl: (
         </span>
         {v.metin && <span className="block truncate text-metin-ikincil">{v.metin}</span>}
       </span>
-      <button type="button" className="dugme-metin" onClick={props.onHemen}>
+      <Dugme tur="metin" onClick={props.onHemen}>
         Şimdi gönder
-      </button>
-      <button type="button" className="dugme dugme-kucuk" onClick={props.onGeriAl}>
+      </Dugme>
+      <Dugme boyut="kucuk" onClick={props.onGeriAl}>
         Geri al
-      </button>
+      </Dugme>
     </div>
   );
 }
@@ -1447,13 +1447,15 @@ ${m}` : v.metin));
               onMetin={emojiKoy}
               disabled={gonderiliyor}
             />
-            <button ref={hazirDugme} type="button" className="dugme-kucuk" aria-expanded={hazirAcik} onClick={() => setHazirAcik((x) => !x)}>
-              {hazirAcik ? "Hazır cevabı kapat" : "Hazır cevap"}
-            </button>
+            <Dugme ref={hazirDugme} tur="metin" className={YAZMA_ARAC_SINIFI} aria-label="Hazır cevap" aria-expanded={hazirAcik} onClick={() => setHazirAcik((x) => !x)}>
+              <Simge ad="yanitla" boyut={16} />
+              <YazmaAracEtiketi>Hazır cevap</YazmaAracEtiketi>
+            </Dugme>
             {s.izin === "var" && (
-              <button type="button" className="dugme-kucuk" onClick={() => setSablonAcik((x) => !x)}>
-                {sablonAcik ? "Şablonu kapat" : "Şablon gönder"}
-              </button>
+              <Dugme tur="metin" className={YAZMA_ARAC_SINIFI} aria-label="Şablon gönder" aria-expanded={sablonAcik} onClick={() => setSablonAcik((x) => !x)}>
+                <Simge ad="sablon" boyut={16} />
+                <YazmaAracEtiketi>Şablon</YazmaAracEtiketi>
+              </Dugme>
             )}
             <Dugme type="submit" tur="ana" yukleniyor={gonderiliyor} disabled={ekVar ? reddedilenVar : !metin.trim()}>
               {ekVar ? `Gönder (${ek.ekler.filter((e) => !e.onHata).length} dosya)` : "Gönder"}
@@ -1483,9 +1485,9 @@ function YenidenBaslat(props: { a: SohbetAyrintisi; yonetici: boolean; gonderili
     return (
       <div className="flex flex-wrap items-center justify-between gap-2 border-t border-cizgi p-4">
         <p className="min-w-0 flex-[1_1_16rem] text-sm text-metin-ikincil">Serbest mesaj gönderilemez. Onaylı bir şablonla konuşmayı yeniden başlatabilirsiniz.</p>
-        <button type="button" className="dugme-ana" onClick={() => setAcik(true)}>
+        <Dugme tur="ana" onClick={() => setAcik(true)}>
           Konuşmayı yeniden başlat
-        </button>
+        </Dugme>
       </div>
     );
   }

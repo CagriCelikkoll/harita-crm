@@ -51,6 +51,12 @@ const YOLLAR = {
   filtre: <path d="M4 6h16M7 12h10M10 18h4" />,
   tik: <path d="M5 12l5 5L20 7" />,
   atac: <path d="M21 11.5l-8.6 8.6a5.5 5.5 0 0 1-7.8-7.8l8.6-8.6a3.7 3.7 0 0 1 5.2 5.2l-8.6 8.6a1.8 1.8 0 0 1-2.6-2.6l7.9-7.9" />,
+  sablon: (
+    <>
+      <rect x="6" y="3" width="12" height="18" rx="1.5" />
+      <path d="M9 8h6M9 12h6M9 16h4" />
+    </>
+  ),
   yanitla: <path d="M10 8L4 13l6 5M4 13h10a6 6 0 0 1 6 6" />,
   kilit: (
     <>

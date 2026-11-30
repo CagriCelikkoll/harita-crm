@@ -5,6 +5,7 @@
 // Gönderim: her dosya ayrı mesaj, sırayla (/api/sohbetler/[id]/medya); yükleme ilerlemesi XHR ile; hata olan dosyada
 // "Tekrar dene" (aynı istemci kimliğiyle: sunucu ikinci kez göndermez).
 import { useEffect, useRef, useState } from "react";
+import { Dugme, MENU_OGESI_SINIFI, YAZMA_ARAC_SINIFI, YazmaAracEtiketi } from "@/components/arayuz/dugme";
 import { Simge } from "@/components/arayuz/simge";
 import { boyutYaz } from "@/lib/bicim";
 import { useDisariTiklama } from "@/lib/disari-tiklama";
@@ -141,27 +142,27 @@ export function EkDugmesi(props: { disabled?: boolean; onDosyalar: (d: File[]) =
   };
   return (
     <div ref={kok} className="relative">
-      <button
+      <Dugme
         ref={dugme}
-        type="button"
-        className="dugme-kucuk"
+        tur="metin"
+        className={YAZMA_ARAC_SINIFI}
+        aria-label="Dosya ekle"
         aria-haspopup="menu"
         aria-expanded={acik}
         disabled={props.disabled}
         onClick={() => setAcik((x) => !x)}
-        title="Dosya ekle"
       >
         <Simge ad="atac" boyut={16} />
-        <span className="sr-only sm:not-sr-only">Dosya ekle</span>
-      </button>
+        <YazmaAracEtiketi>Dosya</YazmaAracEtiketi>
+      </Dugme>
       {acik && (
         <div role="menu" className="absolute bottom-full left-0 z-20 mb-1 flex min-w-44 flex-col rounded-lg border border-kenar bg-white p-1 text-sm shadow-yukselti">
-          <button type="button" role="menuitem" className="rounded-md px-3 py-2 text-left hover:bg-uzerine-gelme active:bg-basili" onClick={() => gorsel.current?.click()}>
+          <Dugme tur="metin" role="menuitem" className={MENU_OGESI_SINIFI} onClick={() => gorsel.current?.click()}>
             Fotoğraf / Video
-          </button>
-          <button type="button" role="menuitem" className="rounded-md px-3 py-2 text-left hover:bg-uzerine-gelme active:bg-basili" onClick={() => belge.current?.click()}>
+          </Dugme>
+          <Dugme tur="metin" role="menuitem" className={MENU_OGESI_SINIFI} onClick={() => belge.current?.click()}>
             Belge
-          </button>
+          </Dugme>
         </div>
       )}
       <input ref={gorsel} type="file" multiple accept={GORSEL_VIDEO_ACCEPT} className="hidden" onChange={sec} aria-label="Fotoğraf ya da video seç" />

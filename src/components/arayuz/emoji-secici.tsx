@@ -4,6 +4,7 @@
 // localStorage'da (en fazla 24); depo yoksa bölüm gösterilmez.
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from "react";
 import { ekranaSigdir } from "@/components/arayuz/acilir-panel";
+import { Dugme, YAZMA_ARAC_SINIFI, YazmaAracEtiketi } from "@/components/arayuz/dugme";
 import { useDisariTiklama } from "@/lib/disari-tiklama";
 import {
   EMOJI_KATEGORILERI,
@@ -111,10 +112,10 @@ export function EmojiSecici(props: {
 
   return (
     <div ref={kok} className="relative">
-      <button
+      <Dugme
         ref={dugme}
-        type="button"
-        className="dugme-kucuk max-[640px]:min-h-11 max-[640px]:min-w-11"
+        tur="metin"
+        className={YAZMA_ARAC_SINIFI}
         aria-label="Emoji ekle"
         aria-haspopup="dialog"
         aria-expanded={acik}
@@ -126,8 +127,11 @@ export function EmojiSecici(props: {
           setAcik((x) => !x);
         }}
       >
-        <span aria-hidden="true">😊</span>
-      </button>
+        <span aria-hidden="true" className="inline-flex size-4 items-center justify-center text-base leading-none">
+          😊
+        </span>
+        <YazmaAracEtiketi>Emoji</YazmaAracEtiketi>
+      </Dugme>
       {acik && (
         <div
           ref={panel}
