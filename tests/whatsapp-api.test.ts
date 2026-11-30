@@ -3,7 +3,7 @@
 // (sahte Graph istemcisi), şablon senkronu ve kampanyada kullanılabilirlik. Numara başına (çoklu numara:
 // tests/coklu-numara.test.ts).
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { limitKatmaniSayisi, sablonCozumle } from "@/lib/whatsapp-api";
+import { limitKatmaniSayisi, PAZARLAMA_RET_YOK, sablonCozumle } from "@/lib/whatsapp-api";
 import type { TenantContext } from "@/server/repo/baglam";
 
 const oturum = vi.hoisted(() => ({ ctx: null as TenantContext | null }));
@@ -72,14 +72,23 @@ describe("sabitler ve şablon çözümleme", () => {
     expect(
       sablonCozumle({ kategori: "MARKETING", durum: "APPROVED", bilesenler: [govde, { type: "BUTTONS", buttons: [{ type: "QUICK_REPLY", text: "Abonelikten çık" }] }] }).abonelikButonu,
     ).toBe(true);
-    expect(sablonCozumle({ kategori: "MARKETING", durum: "APPROVED", bilesenler: [govde] }).destekNedeni).toMatch(/abonelikten çıkma/);
+    expect(sablonCozumle({ kategori: "MARKETING", durum: "APPROVED", bilesenler: [govde] }).destekNedeni).toBe(PAZARLAMA_RET_YOK);
     // WhatsApp Manager'ın hazır "Marketing opt-out" butonu: Türkçe şablonda yerelleştirilmiş metinli QUICK_REPLY; ayrı
     // bir OPT_OUT türü gelirse metne bakılmadan sayılır ve "desteklenmiyor" denmez.
     const hazir = (buton: { type: string; text?: string }) =>
       sablonCozumle({ kategori: "MARKETING", durum: "APPROVED", bilesenler: [govde, { type: "BUTTONS", buttons: [buton] }] });
     expect(hazir({ type: "QUICK_REPLY", text: "Promosyonları durdur" })).toMatchObject({ abonelikButonu: true, destekNedeni: null });
     expect(hazir({ type: "MARKETING_OPT_OUT" })).toMatchObject({ abonelikButonu: true, destekNedeni: null });
-    expect(hazir({ type: "QUICK_REPLY", text: "Bilgi al" }).destekNedeni).toMatch(/abonelikten çıkma/);
+    expect(hazir({ type: "QUICK_REPLY", text: "Bilgi al" }).destekNedeni).toBe(PAZARLAMA_RET_YOK);
+    const talimatli = (bilesenler: { type: string; text?: string; buttons?: { type: string; text?: string }[] }[]) =>
+      sablonCozumle({ kategori: "MARKETING", durum: "APPROVED", bilesenler });
+    expect(talimatli([{ type: "BODY", text: "Kampanya metni" }, { type: "FOOTER", text: "Çıkmak için RET yazın" }])).toMatchObject({
+      abonelikButonu: false,
+      destekNedeni: null,
+    });
+    expect(talimatli([{ type: "BODY", text: "Duyuru\nAlmak istemiyorsanız ret YAZINIZ." }]).destekNedeni).toBeNull();
+    expect(talimatli([{ type: "BODY", text: "RET gönderin\nİyi günler" }]).destekNedeni).toBe(PAZARLAMA_RET_YOK);
+    expect(talimatli([{ type: "BODY", text: "Kampanya" }, { type: "FOOTER", text: "RET" }]).destekNedeni).toBe(PAZARLAMA_RET_YOK);
     // Hizmet şablonunda buton aranmaz; adlandırılmış parametreler.
     expect(sablonCozumle({ kategori: "UTILITY", durum: "APPROVED", bilesenler: [{ type: "BODY", text: "Sayın {{ad}}" }] })).toMatchObject({
       degiskenler: [{ bilesen: "body", ad: "ad" }],
@@ -357,7 +366,7 @@ describe("Graph API (sahte istemci)", () => {
         { bilesen: "body", ad: "2" },
       ],
     });
-    expect(liste.butonsuz_pazarlama).toMatchObject({ kullanilabilir: false, destekNedeni: expect.stringMatching(/abonelikten çıkma/) });
+    expect(liste.butonsuz_pazarlama).toMatchObject({ kullanilabilir: false, destekNedeni: PAZARLAMA_RET_YOK });
     expect(liste.randevu_hatirlatma).toMatchObject({ kullanilabilir: true, degiskenler: [{ bilesen: "body", ad: "ad" }, { bilesen: "body", ad: "tarih" }] });
     expect(svc.baglantiDurumu(ctx, id).sablonSenkronTarihi).not.toBeNull();
 

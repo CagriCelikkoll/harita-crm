@@ -47,7 +47,7 @@ if (-not (Test-Path -LiteralPath $betik -PathType Leaf)) {
   throw "yedek-cek.ps1 bulunamadı: $betik"
 }
 
-$arguman = "-NoProfile -ExecutionPolicy Bypass -File `"$betik`" -Sunucu $Sunucu -Kullanici $Kullanici -Port $Port -Saklama $Saklama -UzakDizin $UzakDizin -Anahtar `"$Anahtar`" -Hedef `"$Hedef`""
+$arguman = "-NoProfile -NonInteractive -WindowStyle Hidden -ExecutionPolicy Bypass -File `"$betik`" -Sunucu $Sunucu -Kullanici $Kullanici -Port $Port -Saklama $Saklama -UzakDizin $UzakDizin -Anahtar `"$Anahtar`" -Hedef `"$Hedef`""
 $eylem = New-ScheduledTaskAction -Execute "powershell.exe" -Argument $arguman
 $haftalik = New-ScheduledTaskTrigger -Weekly -DaysOfWeek Sunday -At "10:00"
 $oturum = New-ScheduledTaskTrigger -AtLogOn -User $env:USERNAME

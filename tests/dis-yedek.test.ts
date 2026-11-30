@@ -88,7 +88,8 @@ describe("yedek betiği", () => {
     expect(aktif).not.toMatch(/^UsePAM /m);
     expect(aktif).not.toMatch(/^Subsystem /m);
     expect(aktif).not.toMatch(/^Match all$/m);
-    expect(aktif).toContain("ForceCommand internal-sftp -d /dis");
+    expect(aktif).toContain("ForceCommand internal-sftp -d /dis -P remove,mkdir,rmdir,rename,posix-rename,symlink,hardlink,readlink");
+    expect(aktif).not.toMatch(/setstat|fsetstat|lsetstat/);
     expect(aktif).toContain("ChrootDirectory /var/chroot/yedekci");
     expect(aktif).toContain("AllowTcpForwarding no");
     expect(aktif).toContain("X11Forwarding no");

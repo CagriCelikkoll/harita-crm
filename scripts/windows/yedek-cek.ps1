@@ -41,6 +41,31 @@ function ConvertTo-SftpYol {
   return $tam.Replace('\', '/')
 }
 
+function Get-UzakArsivler {
+  param([string]$Liste)
+  $secilen = @{}
+  foreach ($satir in ($Liste -split '\r?\n')) {
+    $satir = $satir.Trim()
+    if ($satir -notmatch '^\S+\s+\d+\s+\S+\s+\S+\s+(\d+)\s+\S+\s+\d+\s+\S+\s+(\S+)$') { continue }
+    $boyut = [long]$Matches[1]
+    $ad = [string]$Matches[2]
+    if ($ad -notmatch '^harita-\d{8}\.tar\.gpg$') { continue }
+    $secilen[$ad] = $boyut
+  }
+  foreach ($ad in @($secilen.Keys | Sort-Object)) {
+    [pscustomobject]@{ Ad = [string]$ad; Boyut = [long]$secilen[$ad] }
+  }
+}
+
+function Test-IndirmeBoyutu {
+  param([Parameter(Mandatory = $true)][string]$Yol, [Parameter(Mandatory = $true)][long]$Beklenen)
+  $boy = (Get-Item -LiteralPath $Yol).Length
+  if ($boy -ne $Beklenen) {
+    [System.IO.File]::Delete($Yol)
+    throw "Boyut uyuşmadı: indirilen $boy bayt, sunucu $Beklenen bayt."
+  }
+}
+
 function Get-AylikTutulacak {
   param(
     [AllowEmptyCollection()]
@@ -154,29 +179,31 @@ try {
   Yaz-Gunluk "Listeleniyor: ${Kullanici}@${Sunucu}"
   $liste = Sftp-Calistir ($onEk + @("ls -l"))
   # @() şart: tek sonuç PowerShell'de dizi olmaktan çıkar, foreach harf harf döner.
-  $uzak = @([regex]::Matches($liste, "harita-\d{8}\.tar\.gpg") |
-    ForEach-Object { $_.Value } |
-    Select-Object -Unique |
-    Sort-Object)
+  # Yalnızca tam adı harita-YYYYMMDD.tar.gpg olan satırlar. .gecici ve .son-cekme yok sayılır.
+  $uzak = @(Get-UzakArsivler -Liste $liste)
   if (-not $uzak -or $uzak.Count -eq 0) {
     throw "Sunucuda harita-YYYYMMDD.tar.gpg yok. Açık anahtar ve günlük yedek duruyor mu? (docs/DIS-YEDEK.md)"
   }
 
   $yeni = 0
-  foreach ($ad in $uzak) {
+  foreach ($arsiv in $uzak) {
+    $ad = [string]$arsiv.Ad
+    $uzakBoyut = [long]$arsiv.Boyut
     $yerel = Join-Path $Hedef $ad
-    if (Test-Path -LiteralPath $yerel) {
-      Yaz-Gunluk "Atlandı (yerelde var): $ad"
+    if ((Test-Path -LiteralPath $yerel) -and (Get-Item -LiteralPath $yerel).Length -eq $uzakBoyut) {
+      Yaz-Gunluk "Atlandı (yerelde var, boyut aynı): $ad"
       continue
     }
     $kismi = "$yerel.kismi"
     $kismiSftp = ConvertTo-SftpYol -Yol $kismi
-    Yaz-Gunluk "İndiriliyor: $ad"
+    if (Test-Path -LiteralPath $yerel) { Yaz-Gunluk "Yeniden indiriliyor (boyut değişti): $ad" }
+    else { Yaz-Gunluk "İndiriliyor: $ad" }
     try {
       Sftp-Calistir ($onEk + @("get $ad `"$kismiSftp`"")) | Out-Null
       if (-not (Test-Path -LiteralPath $kismi) -or (Get-Item -LiteralPath $kismi).Length -eq 0) {
         throw "dosya inmedi"
       }
+      Test-IndirmeBoyutu -Yol $kismi -Beklenen $uzakBoyut
       Move-Item -LiteralPath $kismi -Destination $yerel -Force
       $yeni++
     } catch {

@@ -214,7 +214,7 @@ sudo sshd -t && echo "--- yonetici ---" && sudo sshd -T -C user=yonetici,host=lo
 Beklenen:
 
 - `yonetici` ve `root`: `chrootdirectory none`, `forcecommand none`, `authenticationmethods any`, `passwordauthentication no`, `permitrootlogin no`
-- `yedekci`: `chrootdirectory /var/chroot/yedekci`, `forcecommand internal-sftp -d /dis`, `allowtcpforwarding no`, `x11forwarding no`, `permittty no`
+- `yedekci`: `chrootdirectory /var/chroot/yedekci`, `forcecommand internal-sftp -d /dis -P remove,mkdir,rmdir,rename,posix-rename,symlink,hardlink,readlink`, `allowtcpforwarding no`, `x11forwarding no`, `permittty no`
 
 `yonetici` ya da `root` satırları böyle değilse dosyayı silin, `sudo systemctl reload ssh` yapmayın, bu pencereyi açık tutun.
 
@@ -289,7 +289,10 @@ PowerShell'i deponun (ya da betiklerin durduğu) klasöründe açın:
 powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\windows\yedek-cek.ps1 -Sunucu SUNUCU_ADRESI
 ```
 
-Dosyalar `%USERPROFILE%\HaritaCRM-Yedek` altına iner. Aynı dosya varsa atlanır. Ana klasörde en fazla
+Dosyalar `%USERPROFILE%\HaritaCRM-Yedek` altına iner. Aynı adlı dosya yerelde varsa ve boyutu sunucudakiyle
+aynıysa atlanır. Sunucuda yeniden üretildiyse (boyut farklıysa) yeniden iner. İndirme bitince boyutlar
+karşılaştırılır; uyuşmazsa dosya silinir, günlükte hata yazılır ve `.son-cekme` güncellenmez.
+`.gecici` gibi başka dosyalar listeyi bozmaz. Ana klasörde en fazla
 12 arşiv durur. Buna ek olarak her ayın elimizdeki ilk arşivi `aylik` klasöründe 12 ay saklanır
 (o ayın en eski `harita-YYYYMMDD.tar.gpg` dosyası, ana klasördekiler silinmeden önce kopyalanır).
 İkisi birden yerelde en çok 24 arşiv eder. Her dosya yaklaşık veritabanı yedeği boyundadır; veritabanı
@@ -302,6 +305,10 @@ Bitişte sunucudaki `.son-cekme` tek satır ISO tarih olur.
 
 **Kontrol:** klasörde `.tar.gpg` dosyası ve `yedek-cekme.log` içinde `Tamam` satırı.
 Sunucuda `sudo wc -c /var/backups/harita-crm/dis/.son-cekme` sıfırdan büyük bir sayı yazmalı.
+Arşiv inmiş ama `.son-cekme` boş kalmışsa `20-yedekci.conf` içindeki `ForceCommand` satırından `-P …` listesini
+bütünüyle silin, `sudo sshd -t` sonra `sudo systemctl reload ssh` yapın ve betiği yeniden çalıştırın.
+`yedekci` dosyanın sahibi olmadığı için kipini değiştiremez; sağlık da saat damgasına bakmaz. Liste bazı
+istemcilerde `put`u başarısız saydırabiliyor.
 
 Başka klasör isterseniz: `-Hedef "D:\Yedekler\Harita"`.
 
@@ -411,7 +418,7 @@ Dışarıdan (alan adıyla) bakan izleme yalnızca `{"durum":"ok"}` görür. `uy
 | `bad ownership or modes for chroot directory` | `ls -ld / /var /var/chroot /var/chroot/yedekci` hepsi `root root` ve grubu yazılabilir olmamalı (`drwxr-xr-x`). `yedekci` evini chroot yapmayın |
 | SFTP boş klasör | `findmnt /var/chroot/yedekci/dis` boşsa `sudo systemctl start var-chroot-yedekci-dis.mount` |
 | SFTP `Permission denied` (indirme) | Arşiv `640` ve grup `yedekci` mi? 3.4'teki `find` |
-| `.son-cekme` güncellenmiyor | Dosya `harita:yedekci` ve `0620` mi? Klasörün kendisi yedekci'ye yazılmamalı; yalnız bu dosya yazılır. Betik OpenSSH `put` kullanır. 256 bayttan büyükse sağlık `hata` der; gece yedeği dosyayı boşaltır |
+| `.son-cekme` güncellenmiyor | Dosya `harita:yedekci` ve `0620` mi? Klasörün kendisi yedekci'ye yazılmamalı; yalnız bu dosya yazılır. Betik OpenSSH `put` kullanır. İlk çalıştırmada dosya yine boşsa `ForceCommand` satırındaki `-P` listesini bütünüyle kaldırıp ssh'ı yeniden yükleyin (bölüm 4.2). 256 bayttan büyükse sağlık `hata` der; gece yedeği dosyayı boşaltır |
 | Windows `Host key verification failed` | 4.1'i yapın. Parmak izi değiştiyse sunucuyu yeniden kurmuşsunuzdur; eski satırı `known_hosts` içinden silip 4.1'i tekrarlayın |
 | `OpenSSH istemcisi yok` | 1.1'deki isteğe bağlı özellik |
 | Görev `Access is denied` | PowerShell'i yönetici yapmadan, kendi kullanıcınızla `gorev-kaydet.ps1` çalıştırın |
