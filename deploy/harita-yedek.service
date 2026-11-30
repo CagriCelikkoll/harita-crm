@@ -1,5 +1,7 @@
 # Günlük veritabanı yedeği (npm run yedek ile aynı). harita-yedek.timer tetikler; elle: sudo systemctl start harita-yedek
 # Hedef: YEDEK_KLASORU (.env.production.local; /var/backups/harita-crm), 14 gün saklanır.
+# Açık anahtar varsa (/etc/harita-crm/yedek-acik-anahtar.asc) aynı çalıştırma dis/ altına şifreli kopya yazar.
+# Anahtar yoksa günlük yedek yine alınır. Ayrıntı: docs/DIS-YEDEK.md
 [Unit]
 Description=Harita CRM günlük veritabanı yedeği
 

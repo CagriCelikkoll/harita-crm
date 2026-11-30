@@ -321,7 +321,7 @@ systemctl list-timers harita-yedek.timer
 - Log: `Yedek alındı: /var/backups/harita-crm/app-….db.gz (… MB, bütünlük denetimi geçti)`.
 - Dosya `-rw-------` ve sahibi `harita`.
 - Zamanlayıcı listesinde bir sonraki 03:30 görünür.
-- `curl -s http://127.0.0.1:3000/api/saglik` içinde artık `"yedek","durum":"ok"` var.
+- `curl -s http://127.0.0.1:3000/api/saglik` içinde artık `"yedek","durum":"ok"` var. `"dis_yedek","durum":"kurulmadi"` bu adımda normaldir; şifreli kopya kurulunca `ok` olur (`docs/DIS-YEDEK.md`). Uyarı (`uyari`) sağlık yanıtını 503 yapmaz.
 
 **Geri yüklemeyi şimdi, veritabanı boşken bir kez deneyin.** Gerçek bir sorun günü ilk kez denemek riskli.
 
@@ -339,24 +339,13 @@ Script onay ister (`evet` yazın). Sonra sırayla:
 
 **Kontrol:** `== Geri yükleme tamam.` ve sağlık yanıtı.
 
-### Sunucu dışına kopya (haftada bir)
+### Sunucu dışına şifreli kopya
 
-Sunucu tümden giderse yerel yedekler de gider. En son yedeği kendi bilgisayarınıza alın.
+Sunucu tümden giderse `/var/backups/harita-crm` içindeki yedekler de gider. Günlük yedekten sonra, açık anahtar
+kuruluysa, veritabanı yedeği ile `.env.production.local` birlikte şifrelenip `dis/` altına yazılır. Kendi Windows
+bilgisayarınız bu dosyayı düzenli olarak çeker. Özel anahtar sunucuya konmaz. Adım adım: `docs/DIS-YEDEK.md`.
 
-Sunucuda:
-
-```bash
-sudo sh -c 'install -m 600 -o yonetici "$(ls -1t /var/backups/harita-crm/app-*.db.gz | head -1)" /home/yonetici/son-yedek.db.gz'
-```
-
-Kendi bilgisayarınızda:
-
-```bash
-scp yonetici@SUNUCU_IP:son-yedek.db.gz ./harita-crm-yedek-$(date +%Y%m%d).db.gz
-ssh yonetici@SUNUCU_IP rm son-yedek.db.gz
-```
-
-Yedek kişisel veri içerir; şifreli bir diskte saklayın. Sürekli uzak yedek için README → "Litestream ile yedekleme".
+Şifresiz `scp` ile `.db.gz` kopyalamayın; dosya düz metin sıkıştırılmıştır, aradaki bilgisayar okuyabilir.
 
 > **Gelen medya yedeğe girmez.** `/var/lib/harita-crm/medya/` (fotoğraf, video, belge, ses) günlük yedekte yoktur; saklama
 > süresi (varsayılan 90 gün) dolunca zaten silinir. Sunucu giderse sohbetlerde bu dosyalar "görüntülenemiyor" olur,
@@ -465,7 +454,8 @@ Hata durumları:
 - [ ] `curl -s http://127.0.0.1:3000/api/saglik` → `"durum":"ok"` (veritabanı, işçi, yedek, disk)
 - [ ] IP ile erişim 404, `sudo ufw status` → yalnızca 22, 80, 443
 - [ ] Geri yükleme bir kez denendi (13. adım)
-- [ ] `.env.production.local`'in kopyası sunucu dışında güvende
+- [ ] `.env.production.local`'in kopyası sunucu dışında güvende (şifreli arşivin içinde; `docs/DIS-YEDEK.md`)
+- [ ] `dis_yedek` sağlıkta `ok`, ya da kurulmayacaksa bilinçli olarak `kurulmadi`
 - [ ] Davetsiz kayıt reddediliyor (14. adım)
 - [ ] Bir tarama (az sayıda sonuçla) ve bir kayıt içe aktarma denendi
 - [ ] `PLACES_MOCK=false`; `WHATSAPP_API_MOCK` tanımlı değil
@@ -478,6 +468,7 @@ Hata durumları:
 | `harita-web` sürekli yeniden başlıyor | `journalctl -u harita-web -n 50 --no-pager`. Sık nedenler: `npm run build` yapılmamış (`.next` yok), `.env.production.local` okunamıyor (sahibi `harita` olmalı). |
 | Sağlıkta `isci` sorunlu | `systemctl status harita-worker`; `journalctl -u harita-worker -n 50`. İşçi durmuşsa kampanyalar ilerlemez. |
 | Sağlıkta `yedek` sorunlu | `journalctl -u harita-yedek -n 20`; `systemctl list-timers`. Elle: `sudo systemctl start harita-yedek`. |
+| Sağlıkta `dis_yedek` `uyari` | Şifreli arşiv 26 saattir yazılmamış, ya da Windows görevi 8 gündür çekmemiş / hiç çekmemiş. `docs/DIS-YEDEK.md` sorun giderme. Bu uyarı siteyi 503 yapmaz. `kurulmadi` ise şifreli kopya henüz kurulmamıştır. `hata` ise `.son-cekme` büyük, 10 dakikadan fazla ileri tarihli ya da bozuktur; o da 503 yapmaz. |
 | Sağlıkta `disk` sorunlu | `df -h /var/lib/harita-crm`. Eski migration yedekleri günlük bakımda kendiliğinden silinir (son 10 + son 30 gün). |
 | `systemctl reload caddy` "permission denied" (`/var/log/caddy/harita-crm.log`) | `sudo caddy validate` log dosyasını root sahipli oluşturmuş. `sudo chown -R caddy:caddy /var/log/caddy && sudo systemctl reload caddy` (12. adım). |
 | Tarayıcıda sertifika hatası | DNS doğru mu (1. adım), 80/443 açık mı (`sudo ufw status`); `journalctl -u caddy -n 50`. |

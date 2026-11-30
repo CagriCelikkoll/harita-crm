@@ -1,0 +1,20 @@
+# /var/backups/harita-crm harita kullanıcısına aittir (700) ve günlük .db.gz dosyalarını tutar.
+# O klasör chroot kökü olamaz: sshd, chroot yolunun her parçasının root'a ait ve başkasına
+# yazılamaz olmasını ister; kök yazılamaz olunca harita yeni arşiv de koyamaz.
+# Chroot kökü /var/chroot/yedekci (root:root, 755). Şifreli arşivler kendi klasöründe kalır
+# ve yalnızca bu bağlama noktasından görünür. Birim adı yol ile aynı olmak zorundadır.
+# Kaynak klasör yoksa birim atlanır, açılış durmaz.
+[Unit]
+Description=Harita CRM şifreli yedek chroot bağlama noktası
+ConditionPathIsDirectory=/var/backups/harita-crm/dis
+After=local-fs-pre.target
+Before=local-fs.target
+
+[Mount]
+What=/var/backups/harita-crm/dis
+Where=/var/chroot/yedekci/dis
+Type=none
+Options=bind
+
+[Install]
+WantedBy=local-fs.target

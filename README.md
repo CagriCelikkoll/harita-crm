@@ -77,7 +77,7 @@ denemek için örnek dosya: `docs/ornek-ice-aktarma.csv`.
 | `KAYIT_KIPI` | Canlıda | `davetle`: yalnızca hiç kullanıcı yokken `ILK_YONETICI_EPOSTASI` ve geçerli daveti olan e-postalar kayıt olur (internete açık sunucuda yabancının hesap ve çalışma alanı açmasını önler). Varsayılan `acik` (geliştirme, testler). |
 | `ILK_YONETICI_EPOSTASI` | `davetle` ile | İlk yönetici hesabının e-postası; tanımlı değilse `davetle` kipinde ilk kayıt da reddedilir. |
 | `UYGULAMA_ALANLARI` | Hayır | Üretimde (`NODE_ENV=production`) izinli Host'lar, virgüllü; boşsa `BETTER_AUTH_URL`'in alanı. Diğer Host'lara (ör. sunucunun IP'si) 404. Yerel adresler her zaman izinli. |
-| `YEDEK_KLASORU` | Canlıda | Günlük yedeklerin klasörü (`npm run yedek`; canlıda `/var/backups/harita-crm`). Yoksa veritabanı klasöründeki `gunluk-yedek/`. Sağlık ucu yedeğin yaşını yalnızca bu tanımlıysa denetler. |
+| `YEDEK_KLASORU` | Canlıda | Günlük yedeklerin klasörü (`npm run yedek`; canlıda `/var/backups/harita-crm`). Yoksa veritabanı klasöründeki `gunluk-yedek/`. Sağlık ucu yedeğin yaşını yalnızca bu tanımlıysa denetler. Açık anahtar varsa aynı çalıştırma `dis/` altına şifreli kopya yazar (`docs/DIS-YEDEK.md`). Arşiv 26 saatten eskiyse ya da son çekme 8 günden eskiyse ayrıntıda uyarıdır, sağlık 503 olmaz. |
 
 Canlı sunucu için hazır şablon: `.env.production.example` (kurulum: `docs/SUNUCU-KURULUM.md`).
 
@@ -127,7 +127,7 @@ npm run worker         # gönderim işçisi (ayrı süreç; aşağıda "Gönderi
 npm run tunel          # geçici https tüneli (cloudflared; yalnızca yerel WhatsApp denemesi, docs/GERCEK-KURULUM.md)
 npm run hazirlik       # ofis günü öncesi denetim (✓/✗ + çözüm; --tam: typecheck ve testler; docs/OFIS-GUNU.md)
 npm run kullanim -- <tenant-slug> [ay]   # bu ayki Places kullanımı birim ve dolar olarak (salt okunur)
-npm run yedek          # günlük veritabanı yedeği (.db.gz, bütünlük denetimli, 14 gün; docs/SUNUCU-KURULUM.md)
+npm run yedek          # günlük veritabanı yedeği (.db.gz, bütünlük denetimli, 14 gün; docs/SUNUCU-KURULUM.md). Açık anahtar varsa şifreli kopya da yazılır (docs/DIS-YEDEK.md)
 npm run yedek:geri-yukle -- <yedek> --evet   # yedekten geri yükleme (canlıda deploy/geri-yukle.sh ile)
 npm run anahtar:uret -- <env dosyası>      # eksik gizli anahtarları ve VAPID çiftini üretip dosyaya yazar (değerleri ekrana yazmaz)
 npm test               # Vitest
