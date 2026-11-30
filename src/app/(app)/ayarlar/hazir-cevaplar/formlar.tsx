@@ -1,6 +1,7 @@
 "use client";
 // Ayarlar → Hazır cevaplar: ekleme formu ve listedeki satır (düzenle / sil).
-import { useActionState, useState } from "react";
+import { useActionState, useRef, useState } from "react";
+import { EmojiSecici } from "@/components/arayuz/emoji-secici";
 import { KaydetCubugu } from "@/components/arayuz/kart";
 import { SonucMesaji } from "@/components/bildirim";
 import { YANIT_AZAMI } from "@/lib/gelen-kutusu";
@@ -21,9 +22,16 @@ function Durum({ durum }: { durum: FormDurumu }) {
  * Yeni hazır cevap (cevap verilmezse) ya da düzenleme. Eklenince form boşalır. Alanlar denetimli: React form eylemi
  * bitince denetimsiz alanları sıfırlar; hata olduğunda (ör. aynı başlık) yazılan başlık kaybolmasın.
  */
-export function HazirCevapFormu(props: { cevap?: HazirCevapDto; onVazgec?: () => void; /** Yeni formda: örnek öneriler (yalnızca forma doldurur; kaydetmez). */ oneriler?: readonly HazirCevapGirdisi[] }) {
+export function HazirCevapFormu(props: {
+  cevap?: HazirCevapDto;
+  kullaniciId: string;
+  onVazgec?: () => void;
+  /** Yeni formda: örnek öneriler (yalnızca forma doldurur; kaydetmez). */
+  oneriler?: readonly HazirCevapGirdisi[];
+}) {
   const [baslik, setBaslik] = useState(props.cevap?.baslik ?? "");
   const [metin, setMetin] = useState(props.cevap?.metin ?? "");
+  const metinRef = useRef<HTMLTextAreaElement>(null);
   const [durum, eylem, bekliyor] = useActionState(async (onceki: FormDurumu, formData: FormData) => {
     const sonuc = await hazirCevapKaydet(onceki, formData);
     if (sonuc.tamam && !props.cevap) {
@@ -71,6 +79,7 @@ export function HazirCevapFormu(props: { cevap?: HazirCevapDto; onVazgec?: () =>
         <label htmlFor={`${on}-metin`} className="flex flex-col gap-1.5 text-ufak text-soluk">
           Metin
           <textarea
+            ref={metinRef}
             id={`${on}-metin`}
             name="metin"
             required
@@ -83,8 +92,25 @@ export function HazirCevapFormu(props: { cevap?: HazirCevapDto; onVazgec?: () =>
             <span>
               {GONDEREN_NUMARA_YER_TUTUCU} yazarsanız sohbetin gönderen numarasıyla dolar (ör. wa.me/{GONDEREN_NUMARA_YER_TUTUCU}).
             </span>
-            <span className="ml-auto">
-              {metin.length} / {YANIT_AZAMI}
+            <span className="ml-auto flex items-center gap-2">
+              <EmojiSecici
+                kullaniciId={props.kullaniciId}
+                metin={metin}
+                azami={YANIT_AZAMI}
+                hedef={metinRef}
+                onMetin={(yeni, imlec) => {
+                  setMetin(yeni);
+                  requestAnimationFrame(() => {
+                    const t = metinRef.current;
+                    if (!t) return;
+                    t.focus();
+                    t.setSelectionRange(imlec, imlec);
+                  });
+                }}
+              />
+              <span>
+                {metin.length} / {YANIT_AZAMI}
+              </span>
             </span>
           </span>
         </label>
@@ -104,14 +130,14 @@ export function HazirCevapFormu(props: { cevap?: HazirCevapDto; onVazgec?: () =>
   );
 }
 
-export function HazirCevapSatiri(props: { cevap: HazirCevapDto; yonetici: boolean }) {
+export function HazirCevapSatiri(props: { cevap: HazirCevapDto; yonetici: boolean; kullaniciId: string }) {
   const [duzenle, setDuzenle] = useState(false);
   const [silDurumu, silEylemi, siliniyor] = useActionState(hazirCevabiSil, {});
   const { cevap } = props;
   if (duzenle) {
     return (
       <li className="border-t border-cizgi">
-        <HazirCevapFormu cevap={cevap} onVazgec={() => setDuzenle(false)} />
+        <HazirCevapFormu cevap={cevap} kullaniciId={props.kullaniciId} onVazgec={() => setDuzenle(false)} />
       </li>
     );
   }

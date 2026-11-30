@@ -3,6 +3,7 @@
 // şablon seçici, atama, kapat / yeniden aç) ve iç notlar. Telefonda liste ve sohbet ayrı ekran.
 // Canlı yenileme: imleçli kısa yoklama (/api/gelen-kutusu/degisiklikler): görünür sekmede 3 sn, arka planda 20 sn.
 // Kurallar sunucudadır; arayüz yalnızca yol gösterir (pencere durumu çubuğu; pencere kapalıyken yazma alanı yerine "Konuşmayı yeniden başlat" ve Fayda öncelikli şablon seçici; RET uyarısı).
+// Yazma alanında ataşın yanında emoji seçici: emoji imlecin olduğu yere eklenir (emoji-secici).
 // Dosya gönderme (ekler.tsx): ataş menüsü, sürükle-bırak, yapıştırma; her dosya ayrı mesaj, açıklama ilkine. Bir mesajın
 // "Yanıtla"sı gönderimde context.message_id olur; alıntı kutusu gelen ve giden yanıtlarda görünür. Gönderilemeyen medya
 // mesajında "Tekrar dene".
@@ -12,6 +13,7 @@
 // Listede çoklu seçim ve "Seçilenleri kapat"; yönetici sohbeti yalnızca Harita CRM'den silebilir (adı yazarak onay).
 // Gönderimi geri al (kullanıcı tercihi): metin ve dosya GERI_AL_MS tarayıcıda bekler (lib/geri-al).
 import { DonerGosterge } from "@/components/arayuz/doner-gosterge";
+import { EmojiSecici } from "@/components/arayuz/emoji-secici";
 import { Dugme } from "@/components/arayuz/dugme";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
@@ -706,6 +708,7 @@ function SohbetEkrani(props: {
         <PencereDurumCubugu durum={pencere} />
         <YazmaAlani
           a={a}
+          kullaniciId={props.kullaniciId}
           yonetici={props.yonetici}
           pencereAcik={pencereAcik}
           geriAlMs={props.gonderimGeriAl ? GERI_AL_MS : 0}
@@ -1157,6 +1160,7 @@ function PencereDurumCubugu({ durum }: { durum: PencereDurumu }) {
 
 function YazmaAlani(props: {
   a: SohbetAyrintisi;
+  kullaniciId: string;
   yonetici: boolean;
   pencereAcik: boolean;
   /** Gönderimi geri al süresi (0: kapalı, hemen gönderilir). */
@@ -1247,6 +1251,16 @@ function YazmaAlani(props: {
       if (!t) return;
       t.focus();
       t.setSelectionRange(yeni.length, yeni.length);
+    });
+  };
+
+  const emojiKoy = (yeni: string, imlec: number) => {
+    setMetin(yeni);
+    requestAnimationFrame(() => {
+      const t = yanitRef.current;
+      if (!t) return;
+      t.focus();
+      t.setSelectionRange(imlec, imlec);
     });
   };
 
@@ -1425,6 +1439,14 @@ ${m}` : v.metin));
           <span className="text-xs text-soluk max-sm:hidden">Enter gönderir, Shift+Enter satır · Dosyayı sürükleyip bırakabilir ya da yapıştırabilirsiniz</span>
           <div className="flex flex-wrap gap-2">
             <EkDugmesi disabled={gonderiliyor} onDosyalar={ek.ekle} />
+            <EmojiSecici
+              kullaniciId={props.kullaniciId}
+              metin={metin}
+              azami={ekVar ? ACIKLAMA_AZAMI : YANIT_AZAMI}
+              hedef={yanitRef}
+              onMetin={emojiKoy}
+              disabled={gonderiliyor}
+            />
             <button ref={hazirDugme} type="button" className="dugme-kucuk" aria-expanded={hazirAcik} onClick={() => setHazirAcik((x) => !x)}>
               {hazirAcik ? "Hazır cevabı kapat" : "Hazır cevap"}
             </button>

@@ -23,7 +23,7 @@ export default async function Sayfa() {
       {yonetici && cevaplar.length < HAZIR_CEVAP_AZAMI && (
         <Kart etiket="Yeni hazır cevap">
           <KartBaslik baslik="Yeni hazır cevap" />
-          <HazirCevapFormu oneriler={oneriler} />
+          <HazirCevapFormu kullaniciId={ctx.userId} oneriler={oneriler} />
         </Kart>
       )}
       <Kart etiket="Kayıtlı hazır cevaplar">
@@ -38,7 +38,12 @@ export default async function Sayfa() {
         ) : (
           <ul>
             {cevaplar.map((c) => (
-              <HazirCevapSatiri key={`${c.id}-${c.guncellemeTarihi.getTime()}`} cevap={{ id: c.id, baslik: c.baslik, metin: c.metin }} yonetici={yonetici} />
+              <HazirCevapSatiri
+                key={`${c.id}-${c.guncellemeTarihi.getTime()}`}
+                cevap={{ id: c.id, baslik: c.baslik, metin: c.metin }}
+                yonetici={yonetici}
+                kullaniciId={ctx.userId}
+              />
             ))}
           </ul>
         )}
