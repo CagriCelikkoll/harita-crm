@@ -14,6 +14,8 @@ export function taramaOlustur(
     merkezLng: number;
     yaricapM: number;
     kategori: string;
+    /** Serbest metin. Doluysa kategori tür filtresi kullanılmaz. */
+    aramaMetni?: string | null;
     merkezKaynagi?: MerkezKaynagi;
     adresMetni?: string | null;
   },
@@ -40,6 +42,7 @@ export function taramaOlustur(
       adresMetni: kaynak === "adres" ? (girdi.adresMetni?.trim() || null) : null,
       yaricapM: girdi.yaricapM,
       kategori: girdi.kategori,
+      aramaMetni: girdi.aramaMetni?.trim() || null,
       durum: "kuyrukta",
     })
     .returning()

@@ -6,8 +6,8 @@ export type Dikdortgen = { guney: number; bati: number; kuzey: number; dogu: num
 
 export type MetinAramaIstegi = {
   sorgu: string;
-  /** Places Table A türü (includedType). */
-  tur: string;
+  /** Places Table A türü (includedType). Yoksa serbest metin: tür filtresi gönderilmez. */
+  tur?: string;
   alan: Dikdortgen;
   /** true ise places.location da istenir (Text Search Pro SKU); false ise yalnızca ID (Essentials IDs Only). */
   konumIste: boolean;

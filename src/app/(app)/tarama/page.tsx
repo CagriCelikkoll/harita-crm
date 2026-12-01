@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import { notFound, redirect } from "next/navigation";
 import { SayfaBasligi } from "@/components/sayfa-basligi";
-import { kategoriBul } from "@/lib/kategoriler";
+import { taramaGecmisMetni } from "@/lib/arama-metni";
 import { sayfaAdresi } from "@/lib/sayfalama";
 import { TARAMA_KARARLARI, type TaramaKarari } from "@/lib/sabitler";
 import { sayfaBaglami } from "@/server/oturum";
@@ -33,6 +33,7 @@ export default async function TaramaSayfasi({ searchParams }: PageProps<"/tarama
     adresMetni: t.adresMetni,
     yaricapM: t.yaricapM,
     kategori: t.kategori,
+    aramaMetni: t.aramaMetni,
     durum: t.durum,
     bulunanSayisi: t.bulunanSayisi,
     istekSayisi: t.istekSayisi,
@@ -71,11 +72,11 @@ export default async function TaramaSayfasi({ searchParams }: PageProps<"/tarama
           <SonucIzgarasi
             key={`${secili.id}-${karar}-${sonuc.sayfa}`}
             taramaId={secili.id}
-            baslik={[
-              secili.adresMetni ?? "Haritadan seçilen nokta",
-              kategoriBul(secili.kategori)?.etiket ?? secili.kategori,
-              `${secili.yaricapM / 1000} km`,
-            ].join(" · ")}
+            baslik={
+              secili.aramaMetni
+                ? taramaGecmisMetni(secili)
+                : [secili.adresMetni ?? "Haritadan seçilen nokta", taramaGecmisMetni(secili)].join(" · ")
+            }
             merkez={secili.merkezLat !== null && secili.merkezLng !== null ? { lat: secili.merkezLat, lng: secili.merkezLng } : null}
             satirlar={sonuc.kayitlar}
             sayilar={sonuc.sayilar}

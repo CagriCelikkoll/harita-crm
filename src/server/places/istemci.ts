@@ -53,6 +53,29 @@ export const CAGRI_SKULARI = {
 
 export const cagriBirimi = (cagri: keyof typeof CAGRI_SKULARI) => PLACES_BIRIMLERI[CAGRI_SKULARI[cagri]];
 
+/** Serbest metin ve kategori taramasının Text Search gövdesi. Tür yoksa includedType gönderilmez. */
+export function metinAramaGovdesi(i: MetinAramaIstegi) {
+  return {
+    textQuery: i.sorgu,
+    ...(i.tur ? { includedType: i.tur, strictTypeFiltering: true as const } : {}),
+    pageSize: 20,
+    languageCode: "tr" as const,
+    regionCode: "TR" as const,
+    locationRestriction: {
+      rectangle: {
+        low: { latitude: i.alan.guney, longitude: i.alan.bati },
+        high: { latitude: i.alan.kuzey, longitude: i.alan.dogu },
+      },
+    },
+    ...(i.sayfaTokeni ? { pageToken: i.sayfaTokeni } : {}),
+  };
+}
+
+/** Mevcut tarama maskesi: iç hücre yalnızca kimlik, sınır hücresi kimlik + konum. */
+export function metinAramaMaskesi(konumIste: boolean) {
+  return konumIste ? ALAN_MASKELERI.taramaKonumlu : ALAN_MASKELERI.taramaYalnizcaId;
+}
+
 /** Her çağrının kullanım kalemi (Ayarlar > Kullanım dökümü). */
 export const CAGRI_KALEMLERI = {
   taramaYalnizcaId: "tarama",
@@ -211,21 +234,7 @@ function gercekPlacesIstemcisi({ kota, istekSayaci }: IstemciSecenekleri): Place
 
   return {
     async metinAra(i: MetinAramaIstegi): Promise<MetinAramaYaniti> {
-      const govde = {
-        textQuery: i.sorgu,
-        includedType: i.tur,
-        strictTypeFiltering: true,
-        pageSize: 20,
-        languageCode: "tr",
-        regionCode: "TR",
-        locationRestriction: {
-          rectangle: {
-            low: { latitude: i.alan.guney, longitude: i.alan.bati },
-            high: { latitude: i.alan.kuzey, longitude: i.alan.dogu },
-          },
-        },
-        ...(i.sayfaTokeni ? { pageToken: i.sayfaTokeni } : {}),
-      };
+      const govde = metinAramaGovdesi(i);
       const cagri = i.konumIste ? "taramaKonumlu" : "taramaYalnizcaId";
       const veri = await istek<{ places?: GooglePlace[]; nextPageToken?: string }>("/places:searchText", cagri, govde);
       return {

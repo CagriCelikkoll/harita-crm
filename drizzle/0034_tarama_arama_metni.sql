@@ -1,0 +1,1 @@
+ALTER TABLE `scans` ADD `arama_metni` text;

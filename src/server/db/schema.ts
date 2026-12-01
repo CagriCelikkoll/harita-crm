@@ -129,6 +129,8 @@ export const scans = sqliteTable(
     adresMetni: text("adres_metni"), // kullanıcının yazdığı adres (kullanıcı verisi)
     yaricapM: integer("yaricap_m").notNull(),
     kategori: text("kategori").notNull(),
+    // Kullanıcının yazdığı serbest arama ("yazılım şirketi"). Google içeriği değil. Doluysa tarama tür filtresi kullanmaz.
+    aramaMetni: text("arama_metni"),
     durum: text("durum", { enum: TARAMA_DURUMLARI }).notNull().default("kuyrukta"),
     bulunanSayisi: integer("bulunan_sayisi").notNull().default(0),
     istekSayisi: integer("istek_sayisi").notNull().default(0),

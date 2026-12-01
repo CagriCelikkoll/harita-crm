@@ -5,7 +5,7 @@ import { DURUM_TONU, DurumRozeti, TON_DOLGUSU } from "@/components/arayuz/rozet"
 import { SayfaBasligi } from "@/components/sayfa-basligi";
 import { TaramaDurumuRozeti } from "@/components/tarama-durumu";
 import { sayiYaz, tarihYaz } from "@/lib/bicim";
-import { kategoriBul } from "@/lib/kategoriler";
+import { taramaGecmisMetni } from "@/lib/arama-metni";
 import { isciDurumu, KAMPANYA_DURUM_ADLARI, KANAL_ADLARI } from "@/lib/mesajlasma";
 import { siradakiIsler } from "@/lib/panel";
 import { KAYIT_DURUM_ADLARI, KAYIT_DURUMLARI } from "@/lib/sabitler";
@@ -135,7 +135,7 @@ export default async function PanelSayfasi() {
                     <li key={t.id} className="flex items-center justify-between gap-3 border-t border-cizgi px-7 py-3.5 text-sm">
                       <Link href={`/tarama?tarama=${t.id}`} className="min-w-0 hover:underline">
                         <p className="truncate font-semibold">
-                          {kategoriBul(t.kategori)?.etiket ?? t.kategori} · {t.yaricapM / 1000} km
+                          {taramaGecmisMetni(t)}
                         </p>
                         <p className="text-ufak text-soluk">
                           {tarihYaz(t.olusturmaTarihi)} · {sayiYaz(t.bulunanSayisi)} işletme

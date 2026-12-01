@@ -1,9 +1,12 @@
+import { metinTaramaKotaMesaji } from "@/lib/arama-metni";
 import { kategoriBul } from "@/lib/kategoriler";
+import { metinTaramaTahmini } from "@/lib/places-birimleri";
 import { KOTA_DOLDU_MESAJI } from "@/lib/sabitler";
 import { placesIstemcisiOlustur } from "../places/istemci";
 import type { TenantContext } from "../repo/baglam";
 import { kayitlariEkle } from "../repo/kayitlar";
 import { konumlariKaydet } from "../repo/konumlar";
+import { kotaDurumu } from "../repo/kullanim";
 import { kotaKapisi } from "./kota";
 import { taramaBaslat, taramaGetir, taramaGuncelle, type Tarama } from "../repo/taramalar";
 import { bolgeTara } from "../scan/motor";
@@ -11,6 +14,12 @@ import { bolgeTara } from "../scan/motor";
 export function taramaButcesi() {
   const deger = Number(process.env.SCAN_MAX_REQUESTS ?? 50);
   return Number.isFinite(deger) && deger > 0 ? Math.floor(deger) : 50;
+}
+
+/** Serbest metin taraması, tahmini birim aylık kotayı aşıyorsa başlamaz. Kategori taramasında null. */
+export function metinTaramaEngeli(ctx: TenantContext, butce = taramaButcesi()): string | null {
+  if (kotaDurumu(ctx).kalan >= metinTaramaTahmini(butce)) return null;
+  return metinTaramaKotaMesaji(butce);
 }
 
 /**
@@ -31,16 +40,17 @@ export async function taramaCalistir(ctx: TenantContext, id: string): Promise<Ta
   });
 
   try {
-    const kategori = kategoriBul(tarama.kategori);
-    if (!kategori) throw new Error(`Bilinmeyen kategori: ${tarama.kategori}`);
+    const metin = tarama.aramaMetni?.trim() || null;
+    const kategori = metin ? null : kategoriBul(tarama.kategori);
+    if (!metin && !kategori) throw new Error(`Bilinmeyen kategori: ${tarama.kategori}`);
     if (tarama.merkezLat === null || tarama.merkezLng === null) {
       throw new Error("Merkez konumu 30 gün kuralıyla silinmiş. Tarama geçmişinden \"Tekrar kullan\" ile yeniden başlatın.");
     }
     const sonuc = await bolgeTara({
       merkez: { lat: tarama.merkezLat, lng: tarama.merkezLng },
       yaricapM: tarama.yaricapM,
-      sorgu: kategori.sorgu,
-      tur: kategori.tur,
+      sorgu: metin ?? kategori!.sorgu,
+      ...(metin ? {} : { tur: kategori!.tur }),
       butce: taramaButcesi(),
       istemci,
       ilerleme: (d) => taramaGuncelle(ctx, id, { istekSayisi: d.istekSayisi, bulunanSayisi: d.bulunanSayisi }),

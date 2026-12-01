@@ -20,7 +20,8 @@ export type TaramaParametreleri = {
   merkez: LatLng;
   yaricapM: number;
   sorgu: string;
-  tur: string;
+  /** Yoksa serbest metin: Places tür filtresi gönderilmez. */
+  tur?: string;
   /** Bu taramada yapılabilecek en fazla Places isteği. */
   butce: number;
   /** Bu boyutun altındaki hücreler bölünmez (metre). */
@@ -68,7 +69,13 @@ export async function bolgeTara(p: TaramaParametreleri): Promise<TaramaSonucu> {
       }
       let yanit: Awaited<ReturnType<PlacesIstemcisi["metinAra"]>>;
       try {
-        yanit = await p.istemci.metinAra({ sorgu: p.sorgu, tur: p.tur, alan: hucre, konumIste, sayfaTokeni });
+        yanit = await p.istemci.metinAra({
+          sorgu: p.sorgu,
+          ...(p.tur ? { tur: p.tur } : {}),
+          alan: hucre,
+          konumIste,
+          sayfaTokeni,
+        });
       } catch (hata) {
         if (!(hata instanceof KotaDolduHatasi)) throw hata;
         // Aylık kota doldu: istek yapılmadı. Bütçe bitmiş gibi dur; bulunanlar kısmi sonuçtur.

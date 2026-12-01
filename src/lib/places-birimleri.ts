@@ -34,9 +34,23 @@ export const PLACES_BIRIMLERI = Object.fromEntries(
 ) as Record<PlacesSku, number>;
 
 /** Uygulamadaki işlemler ve kullandıkları SKU (Ayarlar'daki açıklama tablosu). */
+/**
+ * Serbest metin taraması (places:searchText, tür filtresi yok) konum istenen sayfada Text Search Pro'dur
+ * ($32 / 1.000 istek). Yalnızca places.id + nextPageToken isteyen iç hücre Text Search Essentials (IDs Only), ücretsiz.
+ * Kaynak: https://developers.google.com/maps/billing-and-pricing/pricing — PLACES_FIYAT_TARIHI, textSearchPro.
+ * Tahmin, bütçedeki her sayfanın Pro olabileceği üst sınırdır; iç hücreler 0 birim olduğu için gerçek kullanım bunu aşmaz.
+ */
+export const METIN_ARAMA_BIRIMI = PLACES_BIRIMLERI.textSearchPro;
+
+/** Serbest metin taramasının başlamadan gösterilen birim tahmini (aylık kota bu kadarını karşılamalı). */
+export function metinTaramaTahmini(butce: number): number {
+  return Math.max(0, Math.floor(butce)) * METIN_ARAMA_BIRIMI;
+}
+
 export const PLACES_ISLEMLERI: { islem: string; sku: PlacesSku }[] = [
   { islem: "Bölge taraması, dairenin içindeki alanlar (sayfa başına)", sku: "textSearchIdsOnly" },
   { islem: "Bölge taraması, dairenin sınırındaki alanlar (sayfa başına)", sku: "textSearchPro" },
+  { islem: "Serbest metinle bölge taraması, konum istenen sayfa", sku: "textSearchPro" },
   { islem: "Adresle merkez arama", sku: "textSearchPro" },
   { islem: "Kayıt listesinde / incelemede istenince gösterilen bir satır (ad + adres)", sku: "placeDetailsPro" },
   { islem: "Kayıt detayı (telefon, web sitesi, puan)", sku: "placeDetailsEnterprise" },

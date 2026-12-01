@@ -7,7 +7,7 @@
 // kullanılır. Sabit hat davranışı gereken testler mockPlaces.sabitHatlar ile o yerler için "0 (212) 000 xx xx"
 // (yerel numara 0 ile başlamaz; gerçek abone olamaz) ister; demo ortamı aynı şeyi PLACES_MOCK_SABIT_HAT (virgülle
 // ayrılmış place_id'ler) ile ister (scripts/demo-sabitler.ts).
-import { CAGRI_KALEMLERI, cagriBirimi, type IstemciSecenekleri } from "./istemci";
+import { CAGRI_KALEMLERI, cagriBirimi, metinAramaGovdesi, metinAramaMaskesi, type IstemciSecenekleri } from "./istemci";
 import { kotaKontrol, type LatLng, type MetinAramaIstegi, type PlacesIstemcisi, type YerBilgisi } from "./tipler";
 
 const ADIM = 0.004; // ≈ 445 m enlem
@@ -50,8 +50,11 @@ const TUR_ADI: Record<string, string> = {
   accounting: "Mali Müşavirlik",
   gym: "Spor Merkezi",
 };
-/** Testler: bu place_id'ler cep yerine (gerçek olamayan) sabit hat döndürür. */
-export const mockPlaces = { sabitHatlar: new Set<string>() };
+/** Testler: bu place_id'ler cep yerine (gerçek olamayan) sabit hat döndürür. aramalar: son Text Search gövdeleri. */
+export const mockPlaces = {
+  sabitHatlar: new Set<string>(),
+  aramalar: [] as { govde: ReturnType<typeof metinAramaGovdesi>; alanMaskesi: string }[],
+};
 
 const ISIMLER = ["Yıldız", "Deniz", "Güneş", "Mavi", "Ege", "Anadolu", "Çınar", "Lale", "Pera", "Kordon", "Liman", "Bora"];
 
@@ -61,9 +64,12 @@ export function mockPlacesIstemcisi({ kota, istekSayaci }: IstemciSecenekleri = 
   return {
     async metinAra(istek: MetinAramaIstegi) {
       kotaKontrol(kota, cagriBirimi(istek.konumIste ? "taramaKonumlu" : "taramaYalnizcaId"), "tarama"); // gerçek istemci gibi: kota yoksa istek yapılmaz
+      mockPlaces.aramalar.push({ govde: metinAramaGovdesi(istek), alanMaskesi: metinAramaMaskesi(istek.konumIste) });
+      if (mockPlaces.aramalar.length > 200) mockPlaces.aramalar.shift();
       await gecikme();
       istekSayaci?.(1);
-      const { alan, tur } = istek;
+      const { alan } = istek;
+      const tur = istek.tur || "metin";
       const bulunan: { id: string; konum: LatLng; sira: number }[] = [];
       for (let i = Math.floor(alan.guney / ADIM); i <= Math.floor(alan.kuzey / ADIM); i++) {
         for (let j = Math.floor(alan.bati / ADIM); j <= Math.floor(alan.dogu / ADIM); j++) {

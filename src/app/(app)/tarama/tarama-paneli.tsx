@@ -11,7 +11,9 @@ import { kullanimDegisti } from "@/components/kullanim-gostergesi";
 import { Harita, haritaAnahtariVar, type Isaret } from "@/components/harita";
 import { TaramaDurumuRozeti } from "@/components/tarama-durumu";
 import { sayiYaz, tarihYaz } from "@/lib/bicim";
-import { KATEGORILER, kategoriBul } from "@/lib/kategoriler";
+import { aramaMetniDogrula, metinTaramaKotaMesaji, metinTaramaTahminMetni, taramaGecmisMetni } from "@/lib/arama-metni";
+import { KATEGORILER } from "@/lib/kategoriler";
+import { metinTaramaTahmini } from "@/lib/places-birimleri";
 import {
   KOTA_DOLDU_MESAJI,
   YARICAP_MAX_KM,
@@ -30,6 +32,7 @@ export type TaramaOzeti = {
   adresMetni: string | null;
   yaricapM: number;
   kategori: string;
+  aramaMetni: string | null;
   durum: TaramaDurumu;
   bulunanSayisi: number;
   istekSayisi: number;
@@ -69,7 +72,10 @@ export function TaramaPaneli({
     sonMerkez && son ? { tur: son.merkezKaynagi, adresMetni: son.adresMetni } : { tur: "harita", adresMetni: null },
   );
   const [yaricapKm, setYaricapKm] = useState(son ? son.yaricapM / 1000 : 3);
-  const [kategori, setKategori] = useState(son?.kategori ?? KATEGORILER[0].anahtar);
+  const [kategori, setKategori] = useState<string | null>(
+    son?.aramaMetni ? son.kategori || null : son?.kategori || KATEGORILER[0].anahtar,
+  );
+  const [arama, setArama] = useState(son?.aramaMetni ?? "");
   const [adres, setAdres] = useState(son?.merkezKaynagi === "adres" ? (son.adresMetni ?? "") : "");
   const [adresMesaji, setAdresMesaji] = useState<string | null>(null);
 
@@ -124,6 +130,9 @@ export function TaramaPaneli({
     setAdresMesaji(`${veri.adres ? `Merkez: ${veri.adres}. ` : ""}Adresten bulunan konum Google içeriğidir; taramada 30 gün saklanır.`);
   }
 
+  const metinKarar = arama.trim() ? aramaMetniDogrula(arama) : null;
+  const metinGecerli = metinKarar?.tamam === true;
+
   async function baslat() {
     setHata(null);
     setIsaretler([]);
@@ -135,7 +144,8 @@ export function TaramaPaneli({
         merkezLat: merkez.lat,
         merkezLng: merkez.lng,
         yaricapKm,
-        kategori,
+        kategori: kategori ?? undefined,
+        aramaMetni: metinGecerli && metinKarar?.tamam ? metinKarar.metin : undefined,
         merkezKaynagi: kaynak.tur,
         adresMetni: kaynak.adresMetni ?? undefined,
       }),
@@ -174,7 +184,8 @@ export function TaramaPaneli({
    */
   function tekrarKullan(t: TaramaOzeti) {
     setYaricapKm(t.yaricapM / 1000);
-    setKategori(t.kategori);
+    setKategori(t.kategori || null);
+    setArama(t.aramaMetni ?? "");
     setHata(null);
     setMerkezSecimiBekleniyor(false);
     if (t.merkezLat !== null && t.merkezLng !== null) {
@@ -205,7 +216,8 @@ export function TaramaPaneli({
 
   const calisiyor = aktif !== null && !bitti(aktif.durum);
   const cipler = KATEGORILER.slice(0, CIP_SAYISI);
-  const digerSecili = !cipler.some((k) => k.anahtar === kategori);
+  const digerSecili = kategori !== null && !cipler.some((k) => k.anahtar === kategori);
+  const kotaYetmez = metinGecerli && kota.kalan < metinTaramaTahmini(butce);
 
   return (
     <div className="flex flex-col gap-8">
@@ -270,13 +282,37 @@ export function TaramaPaneli({
             </details>
           </div>
 
+          <label className="flex flex-col gap-2" htmlFor="tarama-arama">
+            <span className="font-semibold">Ne arıyorsunuz?</span>
+            <input
+              id="tarama-arama"
+              value={arama}
+              onChange={(e) => setArama(e.target.value)}
+              maxLength={80}
+              placeholder="ör. yazılım şirketi, web tasarım ajansı, matbaa"
+              className="girdi"
+              disabled={calisiyor}
+              autoComplete="off"
+            />
+            {metinKarar && !metinKarar.tamam && <span className="text-ufak text-tehlike">{metinKarar.hata}</span>}
+            {metinGecerli && <span className="text-ufak text-soluk">{metinTaramaTahminMetni(butce)}.</span>}
+            {metinGecerli && kategori && (
+              <span className="text-ufak text-soluk">Serbest metin aranır; seçili kategori bu aramada kullanılmaz.</span>
+            )}
+          </label>
+
           <div className="flex flex-col gap-2.5" role="group" aria-labelledby="tarama-kategori">
             <span id="tarama-kategori" className="font-semibold">
-              Ne arıyorsunuz?
+              Kategori
             </span>
             <div className="flex flex-wrap gap-2">
               {cipler.map((k) => (
-                <SecimCipi key={k.anahtar} secili={kategori === k.anahtar} onClick={() => setKategori(k.anahtar)} disabled={calisiyor}>
+                <SecimCipi
+                  key={k.anahtar}
+                  secili={kategori === k.anahtar}
+                  onClick={() => setKategori(kategori === k.anahtar ? null : k.anahtar)}
+                  disabled={calisiyor}
+                >
                   {k.etiket}
                 </SecimCipi>
               ))}
@@ -285,7 +321,7 @@ export function TaramaPaneli({
               Diğer…
               <select
                 value={digerSecili ? kategori : ""}
-                onChange={(e) => e.target.value && setKategori(e.target.value)}
+                onChange={(e) => setKategori(e.target.value || null)}
                 className={`girdi ${digerSecili ? "border-ana" : ""}`}
                 disabled={calisiyor}
               >
@@ -331,6 +367,11 @@ export function TaramaPaneli({
               {KOTA_DOLDU_MESAJI} Yeni tarama ay sonuna kadar yapılamaz.
             </p>
           )}
+          {kotaYetmez && !kota.doldu && (
+            <p role="alert" className="text-sm text-tehlike">
+              {metinTaramaKotaMesaji(butce)}
+            </p>
+          )}
           {hata && (
             <p role="alert" className="text-sm text-tehlike">
               {hata}
@@ -365,7 +406,7 @@ export function TaramaPaneli({
             className="mt-auto min-h-12 w-full rounded-xl text-base"
             onClick={baslat}
             yukleniyor={calisiyor}
-            disabled={merkezSecimiBekleniyor || kota.doldu}
+            disabled={merkezSecimiBekleniyor || kota.doldu || kotaYetmez || (!kategori && !metinGecerli) || Boolean(metinKarar && !metinKarar.tamam)}
           >
             {calisiyor ? "Tarama sürüyor…" : "Taramayı başlat"}
           </Dugme>
@@ -399,7 +440,7 @@ export function TaramaPaneli({
               <li key={t.id} className="flex flex-wrap items-center gap-x-6 gap-y-2 border-t border-cizgi px-7 py-4 text-sm">
                 <div className="min-w-0 flex-[1_1_260px]">
                   <p className="font-semibold">
-                    {kategoriBul(t.kategori)?.etiket ?? t.kategori} · {t.yaricapM / 1000} km
+                    {taramaGecmisMetni(t)}
                   </p>
                   <p className="text-ufak text-soluk">
                     {tarihYaz(t.olusturmaTarihi)} · {t.merkezKaynagi === "adres" ? t.adresMetni : "Haritadan seçilen nokta"}
