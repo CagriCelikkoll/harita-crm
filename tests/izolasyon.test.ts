@@ -631,6 +631,17 @@ const kampanyaTestleri: Record<keyof typeof kampanyalar, () => void> = {
     expect(kampanyalar.kampanyaGetir(B, bKampanya.id)?.durum).toBe("duraklatildi");
     db.$client.prepare("update kampanyalar set durum = 'calisiyor' where id = ?").run(bKampanya.id);
   },
+  redKaliteOnaySayisi: () => {
+    db.$client
+      .prepare("update kampanyalar set kalite_onay_kalite = 'RED', kalite_onay_tarihi = ?, baglanti_id = ? where id = ?")
+      .run(Date.now(), bWaBaglanti.id, bKampanya.id);
+    try {
+      expect(kampanyalar.redKaliteOnaySayisi(A, bWaBaglanti.id, new Date(0))).toBe(0);
+      expect(kampanyalar.redKaliteOnaySayisi(B, bWaBaglanti.id, new Date(0))).toBe(1);
+    } finally {
+      db.$client.prepare("update kampanyalar set kalite_onay_kalite = null, kalite_onay_tarihi = null, baglanti_id = null where id = ?").run(bKampanya.id);
+    }
+  },
 };
 
 const kuyrukTestleri: Record<keyof typeof kuyruk, () => void> = {

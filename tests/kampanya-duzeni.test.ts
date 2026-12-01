@@ -220,6 +220,8 @@ describe("kampanya ayrıntısı düzeni", () => {
     ucretli: [],
     numara: "Merkez · …4567",
     ...p,
+    numaraKalitesi: p.numaraKalitesi === undefined ? { kalite: "GREEN", sonKontrol: null } : p.numaraKalitesi,
+    kaliteOnayNotu: p.kaliteOnayNotu === undefined ? null : p.kaliteOnayNotu,
   });
   const detay = (k: KampanyaDto) =>
     renderToStaticMarkup(
@@ -348,6 +350,35 @@ describe("alıcı bazında Meta teslim durumu", () => {
     expect(eposta).not.toContain("Meta teslim durumu");
     expect(eposta).toContain('<optgroup label="Gönderim durumu">');
   });
+
+  it("düşük kalitede kalan alıcı 50'yi aşınca devam ettir pasiftir; onay notu görünür", () => {
+    const h = renderToStaticMarkup(
+      createElement(KampanyaDetayi, {
+        ilk: {
+          kampanya: {
+            ...kampanyaDto(),
+            durum: "duraklatildi",
+            duraklatmaNedeni: "kalite_dusuk",
+            sayilar: { kuyrukta: 60, gonderiliyor: 0, gonderildi: 0, basarisiz: 0, haric: 0, iptal: 0 },
+            numaraKalitesi: { kalite: "RED", sonKontrol: "2026-10-29T09:00:00.000Z" },
+            kaliteOnayNotu: "Düşük kalitede yönetici onayıyla başlatıldı — Ada, 29 Eki 2026",
+          },
+          mesajlar: [],
+          toplam: 0,
+          sayfa: 1,
+          sayfaSayisi: 1,
+          boyut: 50,
+        },
+        durum: "",
+        isci: { sonNabiz: null, simdi: "2026-11-20T09:00:00.000Z", yonetici: true },
+      }),
+    );
+    expect(h).toContain("Alıcı sayısını 50&#x27;ye indirin");
+    expect(h).toContain("Numaranın kalite puanı düşük.");
+    expect(h).toContain("Düşük kalitede yönetici onayıyla başlatıldı — Ada, 29 Eki 2026");
+    expect(h).toMatch(/Devam ettir \(yönetici\)<\/button>/);
+    expect(h).toMatch(/<button[^>]*disabled[^>]*>[\s\S]*Devam ettir \(yönetici\)/);
+  });
 });
 
 /** Ayrıntı ekranı için en küçük WhatsApp kampanyası. */
@@ -373,5 +404,7 @@ function kampanyaDto(): KampanyaDto {
     teslim: [],
     ucretli: [],
     numara: "Merkez · …4567",
+    numaraKalitesi: { kalite: "GREEN", sonKontrol: null },
+    kaliteOnayNotu: null,
   };
 }

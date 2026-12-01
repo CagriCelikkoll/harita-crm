@@ -64,6 +64,8 @@ const BEYAZ_LISTE: Record<string, string[]> = {
     // Görselli şablon (0026): görselin medya satırı ve Meta'ya yüklenmiş kimliği (numara, tarih).
     "gorsel_medya_id", "meta_gorsel_id", "meta_gorsel_numarasi", "meta_gorsel_tarihi",
     "tekil", // 0031: tek alıcılı kampanya (gelen kutusu "Şablon gönder")
+    // 0033: düşük/orta kalite onayı (kim, işlem, alıcı). Ad anlık kopya; kişi verisi değil.
+    "kalite_onay_kalite", "kalite_onay_islemi", "kalite_onaylayan_adi", "kalite_onay_tarihi", "kalite_onay_alici",
   ],
   message_queue: [
     "id", "tenant_id", "kampanya_id", "lead_id", "kanal", "durum", "neden", "hata", "deneme_sayisi", "sonraki_deneme",

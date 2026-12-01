@@ -11,6 +11,7 @@
 // - Son adımın gövdesi bugünkü oluşturma API'siyle aynıdır; alıcı kuralları ve doğrulama sunucuda uygulanır.
 // - WhatsApp (API): onaylı şablon + değişken eşleme; özet test modunu, Meta limitinin payını ve tahmini Meta ücretini
 //   (yalnızca yönetici) gösterir.
+import { KaliteOnayDiyalogu } from "@/components/kalite-onay-diyalogu";
 import { DonerGosterge } from "@/components/arayuz/doner-gosterge";
 import { Dugme } from "@/components/arayuz/dugme";
 import Link from "next/link";
@@ -20,7 +21,15 @@ import { DurumRozeti } from "@/components/arayuz/rozet";
 import { SecimCipi } from "@/components/arayuz/sekmeler";
 import { Simge } from "@/components/arayuz/simge";
 import { apiIstek } from "@/lib/api-istemci";
-import { sayiYaz } from "@/lib/bicim";
+import { sayiYaz, tarihYaz } from "@/lib/bicim";
+import {
+  kaliteBaslatKarari,
+  KALITE_ORTA_UYARI,
+  KALITE_RED_ALICI_UYARISI,
+  KALITE_RED_AZAMI_ALICI,
+  KALITE_RED_SURE_UYARISI,
+  KALITE_RED_UYARI,
+} from "@/lib/kalite-onay";
 import { haricSatirlari, metaPayiKalani } from "@/lib/kampanya-gorunumu";
 import { adimCoz, adimEngeli, KAMPANYA_ADIMLARI, type AdimNo, type SihirbazTaslagi } from "@/lib/kampanya-sihirbazi";
 import { ALICI_TURLERI, ALICI_TURU_ADLARI, IYS_KAPALI_UYARISI, KANAL_ADLARI, type HaricNedeni, type KuyrukKanali } from "@/lib/mesajlasma";
@@ -97,6 +106,7 @@ export function KampanyaSihirbazi(props: {
   const [ozet, setOzet] = useState<KampanyaOzeti | null>(null);
   const [hata, setHata] = useState<string | null>(null);
   const [mesgul, setMesgul] = useState(false);
+  const [onayAcik, setOnayAcik] = useState(false);
   // Dar ekranda önizleme kapalı başlar; geniş ekranda her zaman görünür (CSS).
   const [onizlemeAcik, setOnizlemeAcik] = useState(false);
 
@@ -190,10 +200,13 @@ export function KampanyaSihirbazi(props: {
     return s.ok;
   }
 
-  async function baslat() {
+  async function baslat(kaliteOnayi = false) {
     setMesgul(true);
     setHata(null);
-    const s = await apiIstek<{ id: string }>("/api/kampanyalar", { method: "POST", govde: girdi() });
+    const s = await apiIstek<{ id: string }>("/api/kampanyalar", {
+      method: "POST",
+      govde: { ...girdi(), ...(kaliteOnayi ? { kaliteOnayi: true } : {}) },
+    });
     if (s.ok) {
       router.push(`/kampanyalar/${s.veri.id}`);
       router.refresh();
@@ -206,6 +219,16 @@ export function KampanyaSihirbazi(props: {
   const ornekAdli = sablonDoldur(sablon, "Örnek İşletme", bosHitap);
   const ornekAdsiz = sablonDoldur(sablon, null, bosHitap);
   const gercekGonderim = ozet && !ozet.sandbox;
+  const kaliteKarar = ozet?.whatsapp
+    ? kaliteBaslatKarari({
+        sandbox: ozet.sandbox,
+        gonderilecek: ozet.gonderilecek,
+        kalite: ozet.whatsapp.kalite,
+        redOnayHakkiDoldu: ozet.whatsapp.redOnayHakkiDoldu,
+      })
+    : { tur: "serbest" as const };
+  const redOnayla = kaliteKarar.tur === "red" && kaliteKarar.engel === null;
+  const ortaOnayla = kaliteKarar.tur === "orta" && kaliteKarar.onayGerekli;
   const kanallar: KuyrukKanali[] = props.whatsapp.yonetici ? ["eposta", "sms", "whatsapp_api"] : ["eposta", "sms"];
   const onizlemeVar = adim >= 2 && kanal !== null;
   const baslatilamaz =
@@ -214,7 +237,8 @@ export function KampanyaSihirbazi(props: {
     ozet.gonderilecek === 0 ||
     (zamanla && !tarih) ||
     Boolean(gercekGonderim && ozet.eksikAyarlar.length) ||
-    Boolean(gercekGonderim && ozet.whatsapp && (!ozet.whatsapp.baglantiVar || ozet.whatsapp.kalite === "RED" || ozet.whatsapp.hesapKilidi));
+    Boolean(gercekGonderim && ozet.whatsapp && (!ozet.whatsapp.baglantiVar || ozet.whatsapp.hesapKilidi)) ||
+    (kaliteKarar.tur === "red" && kaliteKarar.engel !== null);
 
   return (
     <div className="flex max-w-[1240px] flex-col gap-4">
@@ -310,6 +334,7 @@ export function KampanyaSihirbazi(props: {
                             {n.testModu && <DurumRozeti ton="uyari">Test modu</DurumRozeti>}
                             {n.hesapKilidi && <DurumRozeti ton="tehlike">Hesap kilitli</DurumRozeti>}
                             {n.kalite === "RED" && <DurumRozeti ton="tehlike">Kalite düşük</DurumRozeti>}
+                            {n.kalite === "YELLOW" && <DurumRozeti ton="uyari">Kalite orta</DurumRozeti>}
                           </span>
                         </button>
                       ))}
@@ -528,11 +553,36 @@ export function KampanyaSihirbazi(props: {
           </button>
         )}
         {adim === 4 && ozet && (
-          <button type="button" className="dugme-ana" disabled={baslatilamaz} onClick={() => void baslat()}>
-            {zamanla ? "Kampanyayı zamanla" : "Kampanyayı başlat"}
+          <button
+            type="button"
+            className={redOnayla ? "dugme-tehlike" : "dugme-ana"}
+            disabled={baslatilamaz}
+            onClick={() => {
+              if (redOnayla || ortaOnayla) setOnayAcik(true);
+              else void baslat();
+            }}
+          >
+            {redOnayla ? "Riskleri anladım, yine de başlat" : zamanla ? "Kampanyayı zamanla" : "Kampanyayı başlat"}
           </button>
         )}
       </div>
+      {ozet?.whatsapp && (
+        <KaliteOnayDiyalogu
+          acik={onayAcik}
+          onKapat={() => setOnayAcik(false)}
+          baslik={redOnayla ? "Düşük kalitede gönderim" : "Orta kalitede gönderim"}
+          uyari={redOnayla ? KALITE_RED_UYARI : KALITE_ORTA_UYARI}
+          aliciSayisi={ozet.gonderilecek}
+          kaliteAdi={ozet.whatsapp.kalite ? KALITE_ADLARI[ozet.whatsapp.kalite] : "Bilinmiyor"}
+          sonKontrol={ozet.whatsapp.sonKontrol}
+          onayEtiketi={zamanla ? "Yine de zamanla" : "Yine de başlat"}
+          mesgul={mesgul}
+          onOnayla={() => {
+            setOnayAcik(false);
+            void baslat(true);
+          }}
+        />
+      )}
     </div>
   );
 }
@@ -651,7 +701,10 @@ function GonderAdimi(props: {
             </BilgiOgesi>
             {!ozet.sandbox && w.kalite && (
               <BilgiOgesi ad="Numara kalitesi">
-                <span className={w.kalite === "RED" ? "text-tehlike" : ""}>{KALITE_ADLARI[w.kalite]}</span>
+                <span className={w.kalite === "RED" ? "text-tehlike" : w.kalite === "YELLOW" ? "text-uyari" : ""}>
+                  {KALITE_ADLARI[w.kalite]}
+                  {w.sonKontrol ? ` · son kontrol ${tarihYaz(w.sonKontrol)}` : ""}
+                </span>
               </BilgiOgesi>
             )}
           </>
@@ -684,9 +737,16 @@ function GonderAdimi(props: {
         </p>
       )}
       {w && !ozet.sandbox && w.kalite === "RED" && (
-        <p role="alert" className="text-sm text-tehlike">
-          Numara kalitesi düşük; kalite düzelene kadar kampanya başlatılamaz.
-        </p>
+        <div role="alert" className="flex flex-col gap-2 rounded-lg bg-tehlike-acik p-3 text-sm text-tehlike">
+          <p>{KALITE_RED_UYARI}</p>
+          {ozet.gonderilecek > KALITE_RED_AZAMI_ALICI && <p className="font-semibold">{KALITE_RED_ALICI_UYARISI}</p>}
+          {w.redOnayHakkiDoldu && ozet.gonderilecek <= KALITE_RED_AZAMI_ALICI && <p className="font-semibold">{KALITE_RED_SURE_UYARISI}</p>}
+        </div>
+      )}
+      {w && !ozet.sandbox && w.kalite === "YELLOW" && (
+        <div role="alert" className="rounded-lg bg-uyari-acik p-3 text-sm text-uyari">
+          <p className="font-semibold">{KALITE_ORTA_UYARI}</p>
+        </div>
       )}
 
       <div className="flex flex-col gap-2">

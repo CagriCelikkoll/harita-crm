@@ -472,7 +472,14 @@ describe("Kampanyalar ve sihirbaz (Grup 6)", () => {
   it("sihirbaz: dört adım, adım adreste; son adım bugünkü API'ye aynı gövdeyi gönderir; WhatsApp yalnızca yöneticiye", () => {
     const s = oku("src/app/(app)/kampanyalar/yeni/kampanya-sihirbazi.tsx");
     expect(s).toContain("router.push(`/kampanyalar/yeni?adim=${n}`, { scroll: false })");
-    expect(s).toContain('apiIstek<{ id: string }>("/api/kampanyalar", { method: "POST", govde: girdi() })');
+    expect(s).toContain('apiIstek<{ id: string }>("/api/kampanyalar", {');
+    expect(s).toContain("govde: { ...girdi(), ...(kaliteOnayi ? { kaliteOnayi: true } : {}) },");
+    expect(s).toContain("Yine de başlat");
+    const diyalog = oku("src/components/kalite-onay-diyalogu.tsx");
+    expect(oku("src/lib/kalite-onay.ts")).toContain('KALITE_ONAY_KUTUSU = "Riskleri anladım, sorumluluk işletmemizdedir"');
+    expect(diyalog).toContain("{KALITE_ONAY_KUTUSU}");
+    expect(diyalog).toContain("const hazir = kutu && !props.mesgul");
+    expect(diyalog).not.toContain("GÖNDER");
     expect(s).toContain("router.push(`/kampanyalar/${s.veri.id}`)");
     expect(s).toContain('props.whatsapp.yonetici ? ["eposta", "sms", "whatsapp_api"] : ["eposta", "sms"]');
     expect(s).toContain("const adim = adimCoz(props.adim, taslak);");
@@ -555,7 +562,9 @@ describe("Panel ve kampanya ayrıntısı (Grup 7)", () => {
       expect(d).toContain(s);
     }
     expect(d).toContain('<IlerlemeCubugu yuzde={yuzde} etiket="Kampanya ilerlemesi" kalin />');
-    expect(d).toContain("apiIstek(`/api/kampanyalar/${k.id}?islem=${yol}`, { method: \"POST\" })");
+    expect(d).toContain("apiIstek(`/api/kampanyalar/${k.id}?islem=${yol}`, { method: \"POST\", ...(govde !== undefined ? { govde } : {}) })");
+    expect(d).toContain("r.kod === KALITE_ONAY_GEREKLI");
+    expect(d).not.toContain('r.hata.includes("kalite puanı")');
     expect(d).toContain('void islem("devam")');
     expect(d).toContain('void islem("iptal", "Kampanya iptal edilsin mi? Gönderilmemiş mesajlar gönderilmeyecek.")');
     expect(d).toContain("<IsciDurumu");

@@ -21,12 +21,25 @@ import {
   degiskenDegerleri,
   GORSEL_BASLIK,
   hesapKilidiMesaji,
+  kaliteNormalize,
   limitKatmaniSayisi,
   numaraEtiketi,
   sablonMetni,
   type DegiskenEslemi,
   type Kalite,
 } from "@/lib/whatsapp-api";
+import {
+  kaliteBaslatKarari,
+  kaliteKuraliGecerli,
+  KALITE_ONAY_GEREKLI,
+  KALITE_ORTA_ONAY_ENGELI,
+  KALITE_RED_ALICI_UYARISI,
+  KALITE_RED_AZAMI_ALICI,
+  KALITE_RED_BASLATMA_ENGELI,
+  KALITE_RED_DEVAM_ENGELI,
+  KALITE_RED_ONAY_PENCERE_MS,
+  KALITE_RED_SURE_UYARISI,
+} from "@/lib/kalite-onay";
 import { KAYIT_DURUMLARI } from "@/lib/sabitler";
 import { sablonDoldur, smsAltbilgisi } from "@/lib/sablon";
 import { smsUzunlugu } from "@/lib/sms-uzunluk";
@@ -41,6 +54,7 @@ import {
   kampanyaDevamEttir,
   kampanyaGetir,
   kampanyaOlustur,
+  redKaliteOnaySayisi,
   type Kampanya,
   type KampanyaAdayi,
 } from "../repo/kampanyalar";
@@ -57,9 +71,12 @@ import { aliciDegerlendir } from "../messaging/alici-kurallari";
 import { engelSorgusuOlustur, gunlukSinir, ticariIletiEksikleri } from "./ileti";
 
 export class KampanyaHatasi extends Error {
-  constructor(mesaj: string) {
+  /** İstemcinin metin eşleştirmeden tanıdığı kod (ör. kalite_onay_gerekli). Yoksa null. */
+  readonly kod: string | null;
+  constructor(mesaj: string, kod: string | null = null) {
     super(mesaj);
     this.name = "KampanyaHatasi";
+    this.kod = kod;
   }
 }
 
@@ -99,6 +116,8 @@ export const KampanyaGirdisi = z
     /** true: sağlayıcı tanımlı olsa da gerçek gönderim yapılmaz (sandbox). */
     testModu: z.boolean().default(false),
     planlananTarih: z.iso.datetime({ offset: true }).nullable().optional(),
+    /** Düşük kalitede yönetici onayı ya da orta kalitede 100 üstü onayı (onay kutusu). Tekil gönderim bu alanı yok sayar. */
+    kaliteOnayi: z.boolean().optional(),
   })
   .strict()
   .superRefine((k, c) => {
@@ -125,6 +144,10 @@ export type WhatsappOzeti = {
   /** Bağlantının test modu: yalnızca test numaraları. */
   testModu: boolean;
   kalite: Kalite | null;
+  /** Son kalite okumasının zamanı (ISO); hiç okunmadıysa null. */
+  sonKontrol: string | null;
+  /** Bu numarada son 24 saatte düşük kalite onayı kullanıldı mı. */
+  redOnayHakkiDoldu: boolean;
   /** Meta hesap kilidinin uyarısı (131031, 368, 131042); doluyken gerçek kampanya başlatılamaz. */
   hesapKilidi: string | null;
   /** Meta limitinin bu uygulamaya ayrılan payı (24 saatte ileti); null: sınırsız. */
@@ -225,7 +248,11 @@ function whatsappOzeti(
     gorsel: w.gorsel ? kampanyaGorselDto(w.gorsel) : null,
     baglantiVar: Boolean(c),
     testModu: w.testModu,
-    kalite: (c?.baglanti.kalite as Kalite | null) ?? null,
+    kalite: kaliteNormalize(c?.baglanti.kalite),
+    sonKontrol: c?.baglanti.sonKontrol?.toISOString() ?? null,
+    redOnayHakkiDoldu: c
+      ? redKaliteOnaySayisi(ctx, numara.id, new Date(simdi.getTime() - KALITE_RED_ONAY_PENCERE_MS)) >= 1
+      : false,
     hesapKilidi: c?.baglanti.hesapKilidiKodu != null ? hesapKilidiMesaji(c.baglanti.hesapKilidiKodu) : null,
     limitPayi: limit === null || !Number.isFinite(limit) ? null : Math.max(1, Math.floor((limit * c!.baglanti.uygulamaPayi) / 100)),
     son24Saat: c ? whatsappSon24Saat(ctx, simdi, "") : 0,
@@ -325,13 +352,11 @@ export function kampanyaOzeti(ctx: TenantContext, g: KampanyaGirdisi, simdi = ne
 }
 
 /** Kampanyanın başlatılmasını engelleyen ilk koşul (numara, kalite, hesap kilidi, ticari ileti ayarları); yoksa null. */
-function baslatmaEngeli(ozet: KampanyaOzeti): string | null {
+function baslatmaEngeli(ozet: KampanyaOzeti, redMuaf = false): string | null {
   if (ozet.whatsapp && !ozet.sandbox && !ozet.whatsapp.baglantiVar) {
     return "Seçilen numaranın sahipliği doğrulanmadı (Ayarlar → WhatsApp → Bağlantıyı test et).";
   }
-  if (ozet.whatsapp?.kalite === "RED" && !ozet.sandbox) {
-    return "Numaranın kalite puanı düşük (kırmızı); kalite düzelene kadar kampanya başlatılamaz.";
-  }
+  if (ozet.whatsapp?.kalite === "RED" && !ozet.sandbox && !redMuaf) return KALITE_RED_BASLATMA_ENGELI;
   if (ozet.whatsapp?.hesapKilidi && !ozet.sandbox) return `${ozet.whatsapp.hesapKilidi} Kilit kalkana kadar kampanya başlatılamaz.`;
   if (!ozet.sandbox && ozet.eksikAyarlar.length) {
     return `Gerçek gönderim için Ayarlar → Ticari ileti bölümünü tamamlayın: ${ozet.eksikAyarlar.join(", ")}.`;
@@ -339,13 +364,35 @@ function baslatmaEngeli(ozet: KampanyaOzeti): string | null {
   return null;
 }
 
+/**
+ * Toplu kampanyada kalite onayı. Yalnızca kaliteKuraliGecerli (tekil olmayan kampanya) bu denetime girer.
+ */
+function kaliteBaslatmaDenetimi(ozet: KampanyaOzeti, g: KampanyaGirdisi): { redMuaf: boolean; kayit: { kalite: "RED" | "YELLOW"; alici: number } | null } {
+  const karar = kaliteBaslatKarari({
+    sandbox: ozet.sandbox,
+    gonderilecek: ozet.gonderilecek,
+    kalite: ozet.whatsapp?.kalite ?? null,
+    redOnayHakkiDoldu: ozet.whatsapp?.redOnayHakkiDoldu ?? false,
+  });
+  if (karar.tur === "serbest" || (karar.tur === "orta" && !karar.onayGerekli)) return { redMuaf: false, kayit: null };
+  if (karar.tur === "red") {
+    if (karar.engel === "alici") throw new KampanyaHatasi(KALITE_RED_ALICI_UYARISI);
+    if (karar.engel === "sure") throw new KampanyaHatasi(KALITE_RED_SURE_UYARISI);
+    if (g.kaliteOnayi !== true) throw new KampanyaHatasi(KALITE_RED_BASLATMA_ENGELI);
+    return { redMuaf: true, kayit: { kalite: "RED", alici: ozet.gonderilecek } };
+  }
+  if (g.kaliteOnayi !== true) throw new KampanyaHatasi(KALITE_ORTA_ONAY_ENGELI);
+  return { redMuaf: false, kayit: { kalite: "YELLOW", alici: ozet.gonderilecek } };
+}
+
 export function kampanyaBaslat(ctx: TenantContext, g: KampanyaGirdisi, simdi = new Date()): Kampanya {
-  if (g.kanal === "whatsapp_api") yoneticiOlmali(ctx); // Meta ücreti var (K12)
+  if (g.kanal === "whatsapp_api") yoneticiOlmali(ctx); // Meta ücreti var (K12); üye onay da veremez
   const hazir = hazirla(ctx, g, simdi);
-  const engel = baslatmaEngeli(hazir.ozet);
+  const kalite = kaliteBaslatmaDenetimi(hazir.ozet, g);
+  const engel = baslatmaEngeli(hazir.ozet, kalite.redMuaf);
   if (engel) throw new KampanyaHatasi(engel);
   if (hazir.ozet.gonderilecek === 0) throw new KampanyaHatasi("Kurallara uyan alıcı yok; kampanya oluşturulmadı.");
-  return kampanyaYaz(ctx, g, hazir, simdi);
+  return kampanyaYaz(ctx, g, hazir, simdi, false, kalite.kayit);
 }
 
 /**
@@ -358,7 +405,8 @@ export function tekilKampanyaDegerlendir(ctx: TenantContext, g: KampanyaGirdisi,
   const tekilGirdi: KampanyaGirdisi = { ...g, kanal: "whatsapp_api", testModu: false, planlananTarih: null, filtre: {} };
   const hazir = hazirla(ctx, tekilGirdi, simdi, aday);
   const karar = hazir.kararlar[0]?.karar;
-  let engel = baslatmaEngeli(hazir.ozet);
+  // Kalite kuralı toplu kampanyadadır (kaliteKuraliGecerli). Tekil yönlendirmede kalite engeli yok; hesap kilidi durur.
+  let engel = baslatmaEngeli(hazir.ozet, !kaliteKuraliGecerli(true));
   if (!engel && karar && !karar.uygun) engel = `Gönderilemez: ${HARIC_NEDEN_ADLARI[karar.neden]}.`;
   if (!engel && hazir.ozet.bugunKalan === 0) {
     const sinirKalan = hazir.ozet.gunlukSinir - sayacDegeri(ctx, "whatsapp_api", gunAnahtari(simdi));
@@ -377,7 +425,14 @@ export function tekilKampanyaBaslat(ctx: TenantContext, g: KampanyaGirdisi, aday
   return kampanyaYaz(ctx, girdi, hazir, simdi, true);
 }
 
-function kampanyaYaz(ctx: TenantContext, g: KampanyaGirdisi, hazir: ReturnType<typeof hazirla>, simdi: Date, tekil = false): Kampanya {
+function kampanyaYaz(
+  ctx: TenantContext,
+  g: KampanyaGirdisi,
+  hazir: ReturnType<typeof hazirla>,
+  simdi: Date,
+  tekil = false,
+  kaliteOnayi: { kalite: "RED" | "YELLOW"; alici: number } | null = null,
+): Kampanya {
   const { ozet, kararlar, sablon } = hazir;
   return kampanyaOlustur(
     ctx,
@@ -395,6 +450,7 @@ function kampanyaYaz(ctx: TenantContext, g: KampanyaGirdisi, hazir: ReturnType<t
       sandbox: ozet.sandbox,
       planlananTarih: g.planlananTarih ? new Date(g.planlananTarih) : null,
       tekil,
+      kaliteOnayi: tekil ? null : kaliteOnayi,
     },
     kararlar.map(({ kayit, karar }) => ({ leadId: kayit.id, haric: karar.uygun ? undefined : karar.neden })),
     simdi,
@@ -402,27 +458,38 @@ function kampanyaYaz(ctx: TenantContext, g: KampanyaGirdisi, hazir: ReturnType<t
 }
 
 /**
- * Duraklatılmış WhatsApp kampanyasını devam ettirir (yalnızca yönetici). Bağlantı Meta'dan yeniden test edilir: kalite
- * hâlâ kırmızıysa ya da Meta hesap kilidi kalkmadıysa (test başarısız; kilit yalnızca başarılı testte silinir) devam
- * ettirilmez.
+ * Duraklatılmış WhatsApp kampanyasını devam ettirir (yalnızca yönetici). Bağlantı Meta'dan yeniden test edilir.
+ * Kalite hâlâ kırmızıysa devam, başlatmadaki onay kutusunun aynısını ister, kalan alıcı 50'yi aşamaz ve
+ * başlatmayla aynı 24 saat sayacına takılır.
+ * Meta hesap kilidi kalkmadıysa devam ettirilmez.
  */
-export async function kampanyayiDevamEttir(ctx: TenantContext, id: string): Promise<void> {
+export async function kampanyayiDevamEttir(
+  ctx: TenantContext,
+  id: string,
+  secenek?: { onay?: boolean; simdi?: Date },
+): Promise<void> {
   yoneticiOlmali(ctx);
+  const simdi = secenek?.simdi ?? new Date();
   const k = kampanyaGetir(ctx, id);
   if (!k) throw new KampanyaHatasi("Kampanya bulunamadı.");
   if (k.durum !== "duraklatildi") throw new KampanyaHatasi("Kampanya duraklatılmış değil.");
+  let redOnay: { alici: number; simdi: Date } | undefined;
   if (k.kanal === "whatsapp_api" && !k.sandbox) {
     const c0 = k.baglantiId ? whatsappBaglantisiCoz(ctx, k.baglantiId) : null;
     if (!k.baglantiId || !c0) throw new KampanyaHatasi("Kampanyanın gönderen numarası artık bağlı değil; kampanya devam ettirilemez.");
     try {
-      await baglantiyiTestEt(ctx, k.baglantiId);
+      await baglantiyiTestEt(ctx, k.baglantiId, simdi);
     } catch {
       /* Meta'ya ulaşılamadıysa son bilinen kalite kullanılır */
     }
     const c = whatsappBaglantisiCoz(ctx, k.baglantiId);
     if (!c) throw new KampanyaHatasi("Kampanyanın gönderen numarası artık doğrulanmış değil (Ayarlar → WhatsApp → Bağlantıyı test et).");
-    if (c.baglanti.kalite === "RED") {
-      throw new KampanyaHatasi("Numaranın kalite puanı hâlâ düşük (kırmızı); kampanya devam ettirilemez.");
+    if (kaliteNormalize(c.baglanti.kalite) === "RED") {
+      if (k.sayilar.kuyrukta > KALITE_RED_AZAMI_ALICI) throw new KampanyaHatasi(KALITE_RED_ALICI_UYARISI);
+      const pencere = new Date(simdi.getTime() - KALITE_RED_ONAY_PENCERE_MS);
+      if (redKaliteOnaySayisi(ctx, k.baglantiId, pencere, k.id) >= 1) throw new KampanyaHatasi(KALITE_RED_SURE_UYARISI);
+      if (secenek?.onay !== true) throw new KampanyaHatasi(KALITE_RED_DEVAM_ENGELI, KALITE_ONAY_GEREKLI);
+      redOnay = { alici: k.sayilar.kuyrukta, simdi };
     }
     if (c.baglanti.hesapKilidiKodu != null) {
       throw new KampanyaHatasi(
@@ -430,5 +497,5 @@ export async function kampanyayiDevamEttir(ctx: TenantContext, id: string): Prom
       );
     }
   }
-  if (!kampanyaDevamEttir(ctx, id)) throw new KampanyaHatasi("Kampanya devam ettirilemedi.");
+  if (!kampanyaDevamEttir(ctx, id, redOnay)) throw new KampanyaHatasi("Kampanya devam ettirilemedi.");
 }

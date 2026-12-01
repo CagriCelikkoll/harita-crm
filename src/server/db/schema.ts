@@ -498,6 +498,13 @@ export const kampanyalar = sqliteTable(
     metaGorselTarihi: zaman("meta_gorsel_tarihi"),
     // Tek alıcılı kampanya (0031): gelen kutusundan yönlendirilen numaraya "Şablon gönder"; listede "Tekil" rozeti.
     tekil: integer("tekil", { mode: "boolean" }).notNull().default(false),
+    // Kalite onayı (0033): RED başlatma/devam işçi duraklatmasından muaf; YELLOW yalnızca 100 üstü kayıt.
+    // Not kampanya ayrıntısında; her onay ayrıca denetim_kayitlari'na yazılır.
+    kaliteOnayKalite: text("kalite_onay_kalite"),
+    kaliteOnayIslemi: text("kalite_onay_islemi"),
+    kaliteOnaylayanAdi: text("kalite_onaylayan_adi"),
+    kaliteOnayTarihi: zaman("kalite_onay_tarihi"),
+    kaliteOnayAlici: integer("kalite_onay_alici"),
   },
   (t) => [
     uniqueIndex("kampanyalar_tenant_id_uq").on(t.tenantId, t.id),

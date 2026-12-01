@@ -1,4 +1,4 @@
-// Denetim kaydı geçmişi (yalnızca yönetici; üye 403): ?olay=iys_kontrolu | toplu_kayit_islemi. Yalnızca bu çalışma
+// Denetim kaydı geçmişi (yalnızca yönetici; üye 403): ?olay= GECMIS_OLAYLARI. Yalnızca bu çalışma
 // alanının kayıtları, yeniden eskiye, en fazla 200. Ayarlar > Gönderen bilgileri "Geçmişi göster" ve Kayıtlar > Toplu
 // işlem geçmişi kullanır.
 import { NextResponse } from "next/server";

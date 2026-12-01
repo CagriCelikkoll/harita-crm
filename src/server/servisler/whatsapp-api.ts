@@ -8,7 +8,7 @@ import {
   BAGLANTI_AZAMI,
   hesapKilidiMesaji,
   hesapKilidiNedeni,
-  KALITE_DEGERLERI,
+  kaliteNormalize,
   limitKatmaniSayisi,
   META_BAGLI,
   numaraEtiketi,
@@ -151,7 +151,7 @@ function hesapKilidiDto(b: WhatsappBaglantisi): BaglantiDto["hesapKilidi"] {
   };
 }
 
-const kaliteDegeri = (k: string | null): Kalite | null => KALITE_DEGERLERI.find((x) => x === k) ?? null;
+const kaliteDegeri = (k: string | null): Kalite | null => kaliteNormalize(k);
 
 /**
  * Aynı çalışma alanında aynı App Secret'ı kullanan diğer numaralar (webhook POST'u bunların imzasını da doğrular ve
@@ -233,9 +233,17 @@ export const numaraEtiketleri = (ctx: TenantContext): Map<string, string> =>
   new Map(baglantilariListele(ctx).map((b) => [b.id, numaraEtiketi(b)]));
 
 /** WhatsApp kampanyasının gönderen numarasının etiketi; numara silinmişse "Silinmiş numara", diğer kanallarda null. */
+export function kampanyaNumaraBilgisi(
+  ctx: TenantContext,
+  k: { kanal: string; baglantiId: string | null },
+): { etiket: string | null; kalite: Kalite | null; sonKontrol: string | null } {
+  if (k.kanal !== "whatsapp_api") return { etiket: null, kalite: null, sonKontrol: null };
+  const b = k.baglantiId ? baglantiGetir(ctx, k.baglantiId) : null;
+  return { etiket: numaraEtiketi(b), kalite: kaliteNormalize(b?.kalite), sonKontrol: b?.sonKontrol?.toISOString() ?? null };
+}
+
 export function kampanyaNumarasi(ctx: TenantContext, k: { kanal: string; baglantiId: string | null }): string | null {
-  if (k.kanal !== "whatsapp_api") return null;
-  return numaraEtiketi(k.baglantiId ? baglantiGetir(ctx, k.baglantiId) : null);
+  return kampanyaNumaraBilgisi(ctx, k).etiket;
 }
 
 export function numaraOzetleri(ctx: TenantContext): NumaraOzeti[] {
@@ -472,7 +480,7 @@ export async function baglantiyiTestEt(ctx: TenantContext, baglantiId: string, s
     {
       gorunenNumara: n.gorunenNumara,
       dogrulanmisAd: n.dogrulanmisAd,
-      kalite: n.kalite,
+      kalite: n.kalite ? (kaliteNormalize(n.kalite) ?? n.kalite) : null,
       limitKatmani: n.limitKatmani,
       metaDurumu,
       sonHata: engelli ? GONDERIM_ENGELLI : kayitsiz,

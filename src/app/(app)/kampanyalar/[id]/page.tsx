@@ -6,7 +6,7 @@ import { sayfaBaglami } from "@/server/oturum";
 import { kampanyaGetir, kampanyaMesajlari } from "@/server/repo/kampanyalar";
 import { isciSonNabiz } from "@/server/repo/sistem/isci";
 import { kampanyaDto, mesajDto } from "@/server/servisler/kampanya-dto";
-import { kampanyaNumarasi } from "@/server/servisler/whatsapp-api";
+import { kampanyaNumaraBilgisi } from "@/server/servisler/whatsapp-api";
 import { KampanyaDetayi } from "./kampanya-detayi";
 
 export const metadata: Metadata = { title: "Kampanya" };
@@ -27,9 +27,14 @@ export default async function KampanyaSayfasi({ params, searchParams }: PageProp
   if (istenenSayfa !== undefined && istenenSayfa !== String(sayfa.sayfa) && !(sayfa.sayfa === 1 && istenenSayfa === "")) {
     redirect(sayfaAdresi(`/kampanyalar/${id}${durum ? `?durum=${durum}` : ""}`, sayfa.sayfa));
   }
+  const numara = kampanyaNumaraBilgisi(ctx, kampanya);
   return (
     <KampanyaDetayi
-      ilk={{ kampanya: kampanyaDto(kampanya, kampanyaNumarasi(ctx, kampanya)), ...sayfa, mesajlar: sayfa.mesajlar.map(mesajDto) }}
+      ilk={{
+        kampanya: kampanyaDto(kampanya, numara.etiket, { kalite: numara.kalite, sonKontrol: numara.sonKontrol }),
+        ...sayfa,
+        mesajlar: sayfa.mesajlar.map(mesajDto),
+      }}
       durum={durum ?? ""}
       isci={{ sonNabiz: isciSonNabiz()?.toISOString() ?? null, simdi: new Date().toISOString(), yonetici: ctx.rol === "yonetici" }}
     />

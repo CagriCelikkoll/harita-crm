@@ -2,7 +2,8 @@
 // canlı yenileme (kısa yoklama). Herkes tüm sohbetleri görür; atama yalnızca sorumluluğu gösterir.
 //
 // Gönderme kuralları (sunucu, gönderimden hemen önce; arayüz yalnızca kısıt değildir):
-//  - Numara kaldırılmışsa / sahipliği doğrulanmamışsa, Meta hesap kilidi varsa, kalite kırmızıysa gönderim yok.
+//  - Numara kaldırılmışsa / sahipliği doğrulanmamışsa ya da Meta hesap kilidi varsa gönderim yok. Kalite kuralı bu
+//    yolda yoktur (lib/kalite-onay kaliteKuraliGecerli: yalnızca tekil olmayan toplu kampanya).
 //  - Test modu açıksa yalnızca o numaranın test numaralarına.
 //  - Elle serbest METİN: yalnızca 24 saat penceresinde (kişinin bu numaraya son yazdığı andan itibaren). Bu müşteri
 //    hizmeti yanıtıdır: WhatsApp izni "yok" olsa da (B3) ya da kişi RET vermiş olsa da (K4) gönderilebilir, çünkü
@@ -234,7 +235,7 @@ function ayrintiDto(ctx: TenantContext, id: string, simdi: Date): SohbetAyrintiD
     retVerdi,
     pencereBitis: pencereAcik(satir.sonGelenTarihi, simdi) ? (pencereBitisi(satir.sonGelenTarihi)?.toISOString() ?? null) : null,
     testModu: b?.testModu ?? false,
-    numaraKilitli: kilit ?? (b?.kalite === "RED" ? "Numaranın kalitesi düşük (kırmızı): gönderim durduruldu." : null),
+    numaraKilitli: kilit,
     gonderenNumara: b?.gorunenNumara?.replace(/\D/g, "") || null,
     yonlendiren:
       kayit.kaynak === "yonlendirme" && kayit.kaynakAyrintisi
@@ -510,13 +511,12 @@ export async function sohbetMesajiGonder(ctx: TenantContext, sohbetId: string, g
   return istemciKimligiyle(ctx, sohbetId, g.istemciKimligi, (sohbet) => gonder(ctx, sohbet, g, simdi));
 }
 
-/** Her gönderimin ön koşulları: numara bağlı ve doğrulanmış, hesap kilidi yok, kalite kırmızı değil, test modu kuralı. */
+/** Ön koşullar: numara bağlı ve doğrulanmış, hesap kilidi yok, test modu kuralı. Kalite kuralı burada uygulanmaz. */
 function numaraHazirla(ctx: TenantContext, sohbet: SohbetKaydi) {
   const c = whatsappBaglantisiCoz(ctx, sohbet.baglantiId);
   if (!c) throw new GelenKutusuHatasi("Bu sohbetin WhatsApp numarası kaldırılmış ya da doğrulanmamış.", 409);
   const kilitKodu = c.baglanti.hesapKilidiKodu;
   if (hesapKilidiNedeni(kilitKodu)) throw new GelenKutusuHatasi(hesapKilidiMesaji(kilitKodu!), 409);
-  if (c.baglanti.kalite === "RED") throw new GelenKutusuHatasi("Numaranın kalitesi düşük (kırmızı): gönderim durduruldu.", 409);
 
   const kayit = kayitGetir(ctx, sohbet.leadId);
   if (!kayit) throw new GelenKutusuHatasi("Kişi bulunamadı.", 404);

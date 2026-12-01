@@ -10,7 +10,8 @@
 //     açıksa yalnızca O NUMARANIN test numaraları. Test modu kapalıyken gönderen bilgileri (unvan, iletişim, İYS,
 //     sorumluluk onayı) tam olmalı; test modunda aranmaz.
 //  5. Kalite (15 dakikadan eskiyse Meta'dan yenilenir; numara sahipliği de yeniden denetlenir, reddedilirse kampanya
-//     duraklar): RED → bu numaranın kampanyaları duraklar (diğer numaralar sürer).
+//     duraklar): kural yalnızca toplu kampanyada (kaliteKuraliGecerli). RED → bu numaranın onaysız toplu kampanyaları
+//     duraklar (onaylı kampanya ve tekil yönlendirme gönderilmeye devam eder; diğer numaralar sürer). Hesap kilidi tekili de durdurur.
 //     Görselli (IMAGE başlıklı) şablon: kampanyanın görseli bu numarayla Meta'ya yüklenmiş ve kimliği taze değilse
 //     yüklenir (kampanya-gorseli.ts); kimlik sonraki alıcılarda yeniden kullanılır. Yükleme reddedilirse "Son hata"
 //     yazılır ve yalnızca bu kampanya duraklar (gorsel_hatasi); dosya yoksa gorsel_yok; geçici hata yeniden denenir.
@@ -37,6 +38,7 @@ import {
   sablonMetni,
   sablonParametreleri,
 } from "@/lib/whatsapp-api";
+import { kaliteKuraliGecerli } from "@/lib/kalite-onay";
 import { gunAnahtari, gunEkle, istanbulAni } from "@/lib/zaman";
 import { adresOzeti } from "../messaging/adres";
 import { aliciDegerlendir } from "../messaging/alici-kurallari";
@@ -178,7 +180,10 @@ export async function whatsappMesajIsle(
     if (!yeni) return duraklat(ctx, mesaj, "baglanti_yok");
     c = yeni;
   }
-  if (c.baglanti.kalite === "RED") return duraklat(ctx, mesaj, "kalite_dusuk", [baglantiId]);
+  // Onaysız toplu kampanya düşük kalitede durur. Onaylı olan ve tekil yönlendirme gönderilir (kaliteKuraliGecerli).
+  if (kaliteKuraliGecerli(kampanya.tekil) && c.baglanti.kalite === "RED" && kampanya.kaliteOnayKalite !== "RED") {
+    return duraklat(ctx, mesaj, "kalite_dusuk", [baglantiId]);
+  }
   const istemci = whatsappApiIstemcisi({
     wabaId: c.baglanti.wabaId,
     phoneNumberId: c.baglanti.phoneNumberId,

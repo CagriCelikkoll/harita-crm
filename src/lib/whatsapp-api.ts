@@ -28,6 +28,14 @@ export const KALITE_ADLARI: Record<Kalite, string> = {
   NA: "Henüz belirlenmedi",
 };
 
+/** Meta bazen orta kaliteyi ORANGE döndürür; uygulamada YELLOW (orta) ile aynıdır. Tanınmayan değer null. */
+export function kaliteNormalize(k: string | null | undefined): Kalite | null {
+  if (!k) return null;
+  const u = k.toUpperCase();
+  if (u === "ORANGE") return "YELLOW";
+  return (KALITE_DEGERLERI as readonly string[]).includes(u) ? (u as Kalite) : null;
+}
+
 /**
  * Hesap düzeyinde gönderimi durduran Meta hata kodları (gönderim yanıtında ya da statuses webhook'unda) → duraklatma
  * nedeni. https://developers.facebook.com/documentation/business-messaging/whatsapp/support/error-codes

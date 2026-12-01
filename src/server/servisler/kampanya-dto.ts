@@ -1,5 +1,7 @@
 // Kampanya ve kuyruk satırlarının istemciye giden biçimi (alıcı adresi içermez).
+import { kaliteOnayNotu } from "@/lib/kalite-onay";
 import type { KampanyaDurumu, KuyrukKanali, MesajDurumu } from "@/lib/mesajlasma";
+import type { Kalite } from "@/lib/whatsapp-api";
 import type { KampanyaFiltresi, kampanyaGetir, kampanyaMesajlari } from "../repo/kampanyalar";
 
 export type KampanyaDto = {
@@ -28,6 +30,10 @@ export type KampanyaDto = {
   ucretli: { kategori: string | null; n: number }[];
   /** WhatsApp: gönderen numaranın etiketi ("Merkez · …4567"; silinmişse "Silinmiş numara"). Diğer kanallarda null. */
   numara: string | null;
+  /** WhatsApp: son bilinen kalite (devam ettirme onayı). Diğer kanallarda null. */
+  numaraKalitesi: { kalite: Kalite | null; sonKontrol: string | null } | null;
+  /** Düşük kalitede yönetici onayı notu; yoksa null. */
+  kaliteOnayNotu: string | null;
 };
 
 type KampanyaSatiri = Omit<NonNullable<ReturnType<typeof kampanyaGetir>>, "nedenler" | "teslim" | "ucretli"> & {
@@ -36,7 +42,11 @@ type KampanyaSatiri = Omit<NonNullable<ReturnType<typeof kampanyaGetir>>, "neden
   ucretli?: KampanyaDto["ucretli"];
 };
 
-export const kampanyaDto = (k: KampanyaSatiri, numara: string | null = null): KampanyaDto => ({
+export const kampanyaDto = (
+  k: KampanyaSatiri,
+  numara: string | null = null,
+  kalite: { kalite: Kalite | null; sonKontrol: string | null } | null = null,
+): KampanyaDto => ({
   id: k.id,
   ad: k.ad,
   kanal: k.kanal,
@@ -57,6 +67,8 @@ export const kampanyaDto = (k: KampanyaSatiri, numara: string | null = null): Ka
   teslim: k.teslim ?? [],
   ucretli: k.ucretli ?? [],
   numara,
+  numaraKalitesi: kalite,
+  kaliteOnayNotu: kaliteOnayNotu(k),
 });
 
 type MesajSatiri = ReturnType<typeof kampanyaMesajlari>["mesajlar"][number];

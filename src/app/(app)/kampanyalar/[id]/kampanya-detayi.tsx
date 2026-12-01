@@ -6,6 +6,7 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useState } from "react";
+import { KaliteOnayDiyalogu } from "@/components/kalite-onay-diyalogu";
 import { Sayfalama } from "@/components/arayuz/sayfalama";
 import { IlerlemeCubugu, IstatistikKutusu } from "@/components/arayuz/gosterge";
 import { DurumRozeti, type RozetTonu } from "@/components/arayuz/rozet";
@@ -14,6 +15,8 @@ import { GoogleBilgisiHucresi, useGoogleBilgisi } from "@/components/google-bilg
 import { SayfaBasligi } from "@/components/sayfa-basligi";
 import { apiIstek } from "@/lib/api-istemci";
 import { sayiYaz, tarihYaz } from "@/lib/bicim";
+import { KALITE_ONAY_GEREKLI, KALITE_RED_ALICI_UYARISI, KALITE_RED_AZAMI_ALICI, KALITE_RED_UYARI } from "@/lib/kalite-onay";
+import { KALITE_ADLARI } from "@/lib/whatsapp-api";
 import {
   BEKLEME_NEDEN_ADLARI,
   DURAKLATMA_NEDEN_ADLARI,
@@ -99,6 +102,7 @@ export function KampanyaDetayi({
   const [mesgul, setMesgul] = useState(false);
   const [acik, setAcik] = useState<string | null>(null);
   const [sekme, setSekme] = useState<DetaySekmesi>("alicilar");
+  const [onayAcik, setOnayAcik] = useState(false);
   const k = veri.kampanya;
 
   const yukle = useCallback(
@@ -120,18 +124,25 @@ export function KampanyaDetayi({
   }, [suruyor, yukle, veri.sayfa, filtre]);
 
   const s = k.sayilar;
+  const redde = k.numaraKalitesi?.kalite === "RED";
+  const kalanCok = redde && s.kuyrukta > KALITE_RED_AZAMI_ALICI;
   const hedef = s.kuyrukta + s.gonderiliyor + s.gonderildi + s.basarisiz;
   const bitti = s.gonderildi + s.basarisiz;
   const yuzde = hedef ? Math.round((bitti / hedef) * 100) : 100;
 
-  const islem = async (yol: string, onay?: string) => {
+  const islem = async (yol: string, onay?: string, govde?: unknown) => {
     if (onay && !confirm(onay)) return;
     setMesgul(true);
     setHata(null);
-    const r = await apiIstek(`/api/kampanyalar/${k.id}?islem=${yol}`, { method: "POST" });
+    const r = await apiIstek(`/api/kampanyalar/${k.id}?islem=${yol}`, { method: "POST", ...(govde !== undefined ? { govde } : {}) });
     setMesgul(false);
-    if (r.ok) await yukle(veri.sayfa, filtre);
-    else setHata(r.hata);
+    if (r.ok) {
+      setOnayAcik(false);
+      await yukle(veri.sayfa, filtre);
+    } else {
+      setHata(r.hata);
+      if (yol === "devam" && r.kod === KALITE_ONAY_GEREKLI) setOnayAcik(true);
+    }
   };
 
   // Alıcı satırının ad ve ayrıntı parçaları: geniş ekranda tablo hücresi, ≤ 640 px'te kart satırı.
@@ -205,12 +216,29 @@ export function KampanyaDetayi({
               <span className="text-ufak text-soluk">Planlanan başlangıç: {tarihYaz(k.planlananTarih)}</span>
             )}
           </div>
+          {k.kaliteOnayNotu && <p className="rounded-xl bg-uyari-acik p-4 text-sm text-uyari">{k.kaliteOnayNotu}</p>}
           {k.durum === "duraklatildi" && (
-            <div role="alert" className="flex flex-wrap items-center justify-between gap-3 rounded-xl bg-tehlike-acik p-4 text-sm text-tehlike">
-              <p>{DURAKLATMA_NEDEN_ADLARI[k.duraklatmaNedeni ?? ""] ?? "Kampanya sistem tarafından duraklatıldı."}</p>
-              <button type="button" className="dugme dugme-kucuk" disabled={mesgul} onClick={() => void islem("devam")}>
-                Devam ettir (yönetici)
-              </button>
+            <div role="alert" className="flex flex-col gap-3 rounded-xl bg-tehlike-acik p-4 text-sm text-tehlike">
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <p>{DURAKLATMA_NEDEN_ADLARI[k.duraklatmaNedeni ?? ""] ?? "Kampanya sistem tarafından duraklatıldı."}</p>
+                <button
+                  type="button"
+                  className="dugme dugme-kucuk"
+                  disabled={mesgul || kalanCok}
+                  onClick={() => {
+                    if (redde && !kalanCok) setOnayAcik(true);
+                    else void islem("devam");
+                  }}
+                >
+                  Devam ettir (yönetici)
+                </button>
+              </div>
+              {redde && <p>{KALITE_RED_UYARI}</p>}
+              {kalanCok && (
+                <p className="font-semibold">
+                  Kalan alıcı {sayiYaz(s.kuyrukta)}. {KALITE_RED_ALICI_UYARISI}
+                </p>
+              )}
             </div>
           )}
           {(k.durum === "calisiyor" || k.durum === "zamanlandi") && s.kuyrukta > 0 && (
@@ -435,6 +463,20 @@ export function KampanyaDetayi({
           )}
         </section>
       </div>
+      {k.numaraKalitesi && (
+        <KaliteOnayDiyalogu
+          acik={onayAcik}
+          onKapat={() => setOnayAcik(false)}
+          baslik="Düşük kalitede devam"
+          uyari={KALITE_RED_UYARI}
+          aliciSayisi={s.kuyrukta}
+          kaliteAdi={k.numaraKalitesi.kalite ? KALITE_ADLARI[k.numaraKalitesi.kalite] : "Bilinmiyor"}
+          sonKontrol={k.numaraKalitesi.sonKontrol}
+          onayEtiketi="Yine de devam ettir"
+          mesgul={mesgul}
+          onOnayla={() => void islem("devam", undefined, { kaliteOnayi: true })}
+        />
+      )}
     </>
   );
 }

@@ -1,6 +1,6 @@
 // Kampanyalar ve kuyruğa ekleme. Alıcı kuralları çağıran serviste (servisler/kampanya.ts) uygulanır;
 // burada yalnızca bu kiracının kayıtları kuyruğa yazılır.
-import { and, count, desc, eq, gte, inArray, isNotNull, sql, type SQL } from "drizzle-orm";
+import { and, count, desc, eq, gte, inArray, isNotNull, isNull, ne, or, sql, type SQL } from "drizzle-orm";
 import {
   KAMPANYA_AZAMI_ALICI,
   TESLIM_SUZGECLERI,
@@ -9,11 +9,12 @@ import {
   type HaricNedeni,
   type MesajDurumu,
 } from "@/lib/mesajlasma";
+import { DENETIM_KAMPANYA_KALITE_ONAYI } from "@/lib/denetim";
 import { SAYFA_BOYUTU } from "@/lib/sabitler";
 import { sayfaSayisiHesapla, sayfaSinirla } from "@/lib/sayfalama";
 import { ayAnahtari, istanbulAni } from "@/lib/zaman";
 import { db } from "../db";
-import { kampanyalar, leads, messageQueue, type Kampanya, type KampanyaFiltresi, type Kayit } from "../db/schema";
+import { denetimKayitlari, kampanyalar, leads, messageQueue, user, type Kampanya, type KampanyaFiltresi, type Kayit } from "../db/schema";
 import { yoneticiOlmali, type TenantContext } from "./baglam";
 
 export type { Kampanya, KampanyaFiltresi };
@@ -86,20 +87,56 @@ export type YeniKampanya = Pick<Kampanya, "kanal" | "ad" | "konu" | "sablon" | "
   gorselMedyaId?: string | null;
   /** Tek alıcılı kampanya (gelen kutusu "Şablon gönder"; listede "Tekil"). */
   tekil?: boolean;
+  /** Düşük (RED) ya da 100 üstü orta (YELLOW) kalite onayı. Tekil gönderimde verilmez. */
+  kaliteOnayi?: { kalite: "RED" | "YELLOW"; alici: number } | null;
 };
 export type KuyrukGirdisi = { leadId: string; haric?: HaricNedeni };
 
-/** Kampanyayı ve kuyruk satırlarını tek işlemde yazar. Başka kiracının kayıtları sessizce atlanır. */
+type Yazici = Pick<typeof db, "select" | "insert">;
+
+function kullaniciAdi(tx: Yazici, userId: string): string {
+  return tx.select({ ad: user.name }).from(user).where(eq(user.id, userId)).get()?.ad ?? "yönetici";
+}
+
+/** Kalite onayı: kim, kampanya, alıcı sayısı, o anki kalite. */
+function kaliteDenetimiYaz(
+  tx: Yazici,
+  ctx: TenantContext,
+  simdi: Date,
+  g: { kampanyaId: string; kalite: string; alici: number; islem: "baslat" | "devam"; ad: string | null },
+) {
+  tx.insert(denetimKayitlari)
+    .values({
+      id: crypto.randomUUID(),
+      tenantId: ctx.tenantId,
+      kullaniciId: ctx.userId || null,
+      kullaniciAdi: g.ad,
+      olay: DENETIM_KAMPANYA_KALITE_ONAYI,
+      deger: g.kalite,
+      aciklama: `islem=${g.islem}; kampanya=${g.kampanyaId}; alici=${g.alici}; kalite=${g.kalite}`,
+      tarih: simdi,
+    })
+    .run();
+}
+
+/** Kampanyayı ve kuyruk satırlarını tek işlemde yazar. Başka kiracının kayıtları sessizce atlanır. Kalite onayı varsa denetim kaydı aynı işlemde yazılır. */
 export function kampanyaOlustur(ctx: TenantContext, k: YeniKampanya, alicilar: KuyrukGirdisi[], simdi = new Date()): Kampanya {
+  const { kaliteOnayi, ...alanlar } = k;
   return db.transaction((tx) => {
     const zamanlandi = k.planlananTarih !== null && k.planlananTarih > simdi;
+    const onaylayan = kaliteOnayi ? kullaniciAdi(tx, ctx.userId) : null;
     const kampanya = tx
       .insert(kampanyalar)
       .values({
         id: crypto.randomUUID(),
         tenantId: ctx.tenantId,
         olusturan: ctx.userId,
-        ...k,
+        ...alanlar,
+        kaliteOnayKalite: kaliteOnayi?.kalite ?? null,
+        kaliteOnayIslemi: kaliteOnayi ? "baslat" : null,
+        kaliteOnaylayanAdi: onaylayan,
+        kaliteOnayTarihi: kaliteOnayi ? simdi : null,
+        kaliteOnayAlici: kaliteOnayi?.alici ?? null,
         durum: zamanlandi ? "zamanlandi" : "calisiyor",
         planlananTarih: k.planlananTarih,
         baslamaTarihi: zamanlandi ? null : simdi,
@@ -107,6 +144,15 @@ export function kampanyaOlustur(ctx: TenantContext, k: YeniKampanya, alicilar: K
       })
       .returning()
       .get();
+    if (kaliteOnayi) {
+      kaliteDenetimiYaz(tx, ctx, simdi, {
+        kampanyaId: kampanya.id,
+        kalite: kaliteOnayi.kalite,
+        alici: kaliteOnayi.alici,
+        islem: "baslat",
+        ad: onaylayan,
+      });
+    }
     for (let i = 0; i < alicilar.length; i += 200) {
       const parca = alicilar.slice(i, i + 200);
       const gecerli = new Set(
@@ -349,23 +395,78 @@ export function whatsappKampanyalariniDuraklat(
 ): number {
   const hedef = "kampanyaId" in kapsam ? eq(kampanyalar.id, kapsam.kampanyaId) : kapsam.baglantiIdler.length ? inArray(kampanyalar.baglantiId, kapsam.baglantiIdler) : null;
   if (!hedef) return 0;
+  // Kalite kuralı yalnızca toplu kampanyada (lib/kalite-onay kaliteKuraliGecerli). Tekil yönlendirme ve onaylı kampanya durmaz.
+  // Diğer nedenler (şablon, hesap kilidi) tekil kampanyayı da durdurur.
+  const kaliteMuaf =
+    neden === "kalite_dusuk"
+      ? and(eq(kampanyalar.tekil, false), or(isNull(kampanyalar.kaliteOnayKalite), ne(kampanyalar.kaliteOnayKalite, "RED")))
+      : undefined;
   return db
     .update(kampanyalar)
     .set({ durum: "duraklatildi", duraklatmaNedeni: neden })
-    .where(and(eq(kampanyalar.tenantId, ctx.tenantId), eq(kampanyalar.kanal, "whatsapp_api"), eq(kampanyalar.durum, "calisiyor"), hedef))
+    .where(and(eq(kampanyalar.tenantId, ctx.tenantId), eq(kampanyalar.kanal, "whatsapp_api"), eq(kampanyalar.durum, "calisiyor"), hedef, kaliteMuaf))
     .returning({ id: kampanyalar.id })
     .all().length;
 }
 
-/** Duraklatılmış kampanyayı devam ettirir (yalnızca yönetici). Koşulları (kalite vb.) çağıran servis denetler. */
-export function kampanyaDevamEttir(ctx: TenantContext, id: string): boolean {
-  yoneticiOlmali(ctx);
-  return Boolean(
+/**
+ * Bu numarada, pencerede (genelde son 24 saat) düşük kalite onayı almış toplu kampanya sayısı. Başlatma ve devam
+ * ettirme aynı sayacı kullanır. Başka kiracının kampanyaları ve tekil gönderimler sayılmaz. haricId: kendi onayı
+ * devam ettirmeyi kilitlemesin.
+ */
+export function redKaliteOnaySayisi(ctx: TenantContext, baglantiId: string, baslangic: Date, haricId?: string): number {
+  return (
     db
-      .update(kampanyalar)
-      .set({ durum: "calisiyor", duraklatmaNedeni: null })
-      .where(and(eq(kampanyalar.id, id), eq(kampanyalar.tenantId, ctx.tenantId), eq(kampanyalar.durum, "duraklatildi")))
-      .returning({ id: kampanyalar.id })
-      .get(),
+      .select({ n: count() })
+      .from(kampanyalar)
+      .where(
+        and(
+          eq(kampanyalar.tenantId, ctx.tenantId),
+          eq(kampanyalar.baglantiId, baglantiId),
+          eq(kampanyalar.kaliteOnayKalite, "RED"),
+          gte(kampanyalar.kaliteOnayTarihi, baslangic),
+          eq(kampanyalar.tekil, false),
+          haricId ? ne(kampanyalar.id, haricId) : undefined,
+        ),
+      )
+      .get()?.n ?? 0
   );
+}
+
+/**
+ * Duraklatılmış kampanyayı devam ettirir (yalnızca yönetici). Kalite koşullarını çağıran servis denetler.
+ * redOnay verilirse düşük kalite onayı kampanyaya ve denetim kaydına yazılır (başlatma notu varsa korunur).
+ */
+export function kampanyaDevamEttir(ctx: TenantContext, id: string, redOnay?: { alici: number; simdi: Date }): boolean {
+  yoneticiOlmali(ctx);
+  return db.transaction((tx) => {
+    const mevcut = tx
+      .select()
+      .from(kampanyalar)
+      .where(and(eq(kampanyalar.id, id), eq(kampanyalar.tenantId, ctx.tenantId), eq(kampanyalar.durum, "duraklatildi")))
+      .get();
+    if (!mevcut) return false;
+    const ad = redOnay ? kullaniciAdi(tx, ctx.userId) : null;
+    const notuKorur = Boolean(redOnay && mevcut.kaliteOnayKalite === "RED" && mevcut.kaliteOnayIslemi === "baslat" && mevcut.kaliteOnaylayanAdi);
+    tx.update(kampanyalar)
+      .set({
+        durum: "calisiyor",
+        duraklatmaNedeni: null,
+        ...(redOnay
+          ? {
+              kaliteOnayKalite: "RED" as const,
+              kaliteOnayIslemi: notuKorur ? mevcut.kaliteOnayIslemi : "devam",
+              kaliteOnaylayanAdi: notuKorur ? mevcut.kaliteOnaylayanAdi : ad,
+              kaliteOnayTarihi: notuKorur ? mevcut.kaliteOnayTarihi : redOnay.simdi,
+              kaliteOnayAlici: notuKorur ? mevcut.kaliteOnayAlici : redOnay.alici,
+            }
+          : {}),
+      })
+      .where(and(eq(kampanyalar.id, id), eq(kampanyalar.tenantId, ctx.tenantId), eq(kampanyalar.durum, "duraklatildi")))
+      .run();
+    if (redOnay) {
+      kaliteDenetimiYaz(tx, ctx, redOnay.simdi, { kampanyaId: id, kalite: "RED", alici: redOnay.alici, islem: "devam", ad });
+    }
+    return true;
+  });
 }

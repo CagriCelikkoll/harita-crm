@@ -199,7 +199,8 @@ export const BEKLEME_NEDEN_ADLARI: Record<string, string> = {
 
 /** WhatsApp kampanyasının duraklatılma nedenleri. */
 export const DURAKLATMA_NEDEN_ADLARI: Record<string, string> = {
-  kalite_dusuk: "Numaranın kalite puanı düşük (kırmızı). Kalite düzelince yönetici devam ettirebilir.",
+  kalite_dusuk:
+    "Numaranın kalite puanı düşük (kırmızı). Yönetici, riskleri onaylayarak kalan alıcı 50'yi aşmıyorsa devam ettirebilir.",
   sablon_kullanilamaz: "Şablon artık kullanılamıyor (duraklatıldı, devre dışı ya da silindi).",
   sablon_baska_waba:
     "Şablon, gönderen numaranın WhatsApp hesabına (WABA) ait değil (numara ya da WABA değişmiş). Kampanyayı iptal edip bu numaranın şablonlarından biriyle yeniden oluşturun.",

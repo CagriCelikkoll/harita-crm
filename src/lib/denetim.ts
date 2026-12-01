@@ -8,8 +8,11 @@ export const DENETIM_TOPLU_KAYIT = "toplu_kayit_islemi";
 /** Gelen kutusunda sohbetin (yalnızca Harita CRM'den) silinmesi (repo/gelen-kutusu.ts sohbetSil yazar). */
 export const DENETIM_SOHBET_SILME = "sohbet_silme";
 
+/** Düşük ya da orta kalitede kampanya başlatma / devam ettirme onayı (repo/kampanyalar.ts yazar). */
+export const DENETIM_KAMPANYA_KALITE_ONAYI = "kampanya_kalite_onayi";
+
 /** Listelenebilen denetim olayları (/api/denetim?olay=). */
-export const GECMIS_OLAYLARI = [DENETIM_IYS_KONTROLU, DENETIM_TOPLU_KAYIT, DENETIM_SOHBET_SILME] as const;
+export const GECMIS_OLAYLARI = [DENETIM_IYS_KONTROLU, DENETIM_TOPLU_KAYIT, DENETIM_SOHBET_SILME, DENETIM_KAMPANYA_KALITE_ONAYI] as const;
 export type GecmisOlayi = (typeof GECMIS_OLAYLARI)[number];
 
 /** İstemciye giden denetim satırı. */
