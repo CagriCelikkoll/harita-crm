@@ -4,7 +4,8 @@
 // Kartlar Google'dan kendiliğinden veri çekmez. Tarama sırasında gelen ad/adres yalnızca bellek Map'indedir
 // (sayfa yenilenince silinir; sunucuda saklanmaz). Yoksa "Bu sayfadakileri getir" (en fazla 20, Place Details)
 // ya da kayıt başına "Google'dan getir".
-// İlgilen, ekrandaki adı kullanıcının işletme adı alanına yazar (yalnızca o alan boşsa); adres yazılmaz.
+// İlgilen, ekrandaki adı kullanıcının işletme adı alanına yazar (yalnızca o alan boşsa); adres yazılmaz. Zaten
+// ilgilenilmiş ama adı boş kayda "Adı kayda yaz" / "Bu sayfadaki adları kayıtlara yaz" (/api/kayitlar/adlar).
 // Toplu: kartlardaki seçim kutusu → "Seçilenlerle ilgilen / Seçilenleri geç", ayrıca "Bu sayfadakilerin tümüyle
 // ilgilen". Tekli ile aynı uç (/api/kayitlar/inceleme, en fazla bir sayfa); son toplu işlem "Geri al" ile döner.
 import { Dugme } from "@/components/arayuz/dugme";
@@ -30,6 +31,7 @@ import {
   TARAMA_KARARLARI,
   type IncelemeDurumu,
   type TaramaKarari,
+  SAYFA_BOYUTU,
 } from "@/lib/sabitler";
 
 export type SonucSatiri = { id: string; isletmeAdi: string | null; inceleme: IncelemeDurumu };
@@ -69,7 +71,11 @@ export function SonucIzgarasi(props: {
   // "Tümüyle ilgilen": geçilenler hariç sayfadakiler (zaten ilgilenilenler sunucuda "zaten kayıtlıydı" sayılır).
   const sayfaIlgilen = props.satirlar.filter((s) => kararlar[s.id] !== "ilgilenmiyor").map((s) => s.id);
   const seciliIdler = props.satirlar.filter((s) => secili.has(s.id)).map((s) => s.id);
-  const isimsiz = props.satirlar.filter((s) => !s.isletmeAdi && !oturum[s.id]?.ad).map((s) => s.id).slice(0, TOPLU_GETIR_AZAMI);
+  const [yazilanAdlar, setYazilanAdlar] = useState<Record<string, string>>({});
+  const [adBildirimi, setAdBildirimi] = useState<string | null>(null);
+  /** Kaydın kendi adı (sunucudan ya da bu sayfada "Adı kayda yaz" ile yazılan). */
+  const kayitliAd = (s: SonucSatiri) => s.isletmeAdi?.trim() || yazilanAdlar[s.id] || null;
+  const isimsiz = props.satirlar.filter((s) => !kayitliAd(s) && !oturum[s.id]?.ad).map((s) => s.id).slice(0, TOPLU_GETIR_AZAMI);
   const topluBirim = topluGetirTahmini(isimsiz.length);
   const topluKotaYetmez = isimsiz.length > 0 && props.kotaKalan < topluBirim;
 
@@ -136,6 +142,27 @@ export function SonucIzgarasi(props: {
     router.refresh();
   }
 
+  /** İlgilenilmiş + adı boş + ekranda adı olan kayıtlar ("Adı kayda yaz"; en fazla bir sayfa). */
+  const adiYazilacak = props.satirlar
+    .filter((s) => kararlar[s.id] === "ilgileniyor" && !kayitliAd(s) && ekrandakiAd(s.id))
+    .map((s) => s.id)
+    .slice(0, SAYFA_BOYUTU);
+
+  /** Ekrandaki adı kayda yazar; sunucu yalnızca ilgilenilmiş ve adı boş kayda yazar (dolu ad ezilmez, adres yok). */
+  async function adlariYaz(idler: string[]) {
+    const adlar = Object.fromEntries(idler.map((id) => [id, ekrandakiAd(id)]).filter(([, ad]) => ad));
+    if (!Object.keys(adlar).length) return;
+    setHata(null);
+    setAdBildirimi(null);
+    setMesgul(true);
+    const s = await apiIstek<{ yazilan: number; yazilanIdler: string[] }>("/api/kayitlar/adlar", { method: "POST", govde: { adlar } });
+    setMesgul(false);
+    if (!s.ok) return setHata(s.hata);
+    setYazilanAdlar((y) => ({ ...y, ...Object.fromEntries(s.veri.yazilanIdler.map((id) => [id, adlar[id]])) }));
+    if (idler.length > 1) setAdBildirimi(`${sayiYaz(s.veri.yazilan)} kaydın adı kayıtlara yazıldı.`);
+    router.refresh();
+  }
+
   function secimDegistir(id: string, isaretli: boolean) {
     setSecili((onceki) => {
       const yeni = new Set(onceki);
@@ -168,6 +195,12 @@ export function SonucIzgarasi(props: {
       {(hata || google.hata) && (
         <p role="alert" className="text-sm text-tehlike">
           {hata ?? google.hata}
+        </p>
+      )}
+
+      {adBildirimi && (
+        <p role="status" className="rounded-xl bg-ana-acik px-4 py-2.5 text-sm">
+          {adBildirimi}
         </p>
       )}
 
@@ -223,8 +256,8 @@ export function SonucIzgarasi(props: {
                     onChange={(e) => secimDegistir(s.id, e.target.checked)}
                   />
                   <div className="flex min-w-0 flex-1 flex-col gap-1">
-                    {s.isletmeAdi ? (
-                      <span className="text-base font-semibold">{s.isletmeAdi}</span>
+                    {kayitliAd(s) ? (
+                      <span className="text-base font-semibold">{kayitliAd(s)}</span>
                     ) : yer ? (
                       <span className="flex flex-wrap items-center gap-2 text-base font-semibold">
                         {yer.ad} <GoogleEtiketi />
@@ -242,7 +275,7 @@ export function SonucIzgarasi(props: {
                     ) : b && "hata" in b ? (
                       <span className="text-ufak text-soluk">{b.hata}</span>
                     ) : (
-                      !s.isletmeAdi && (
+                      !kayitliAd(s) && (
                         <span className="flex flex-wrap items-baseline gap-x-2 text-ufak">
                           <Dugme
                             tur="metin"
@@ -275,9 +308,16 @@ export function SonucIzgarasi(props: {
                 ) : (
                   <div className="flex items-center justify-between gap-2">
                     {karar === "ilgileniyor" ? (
-                      <Link href={`/kayitlar?grup=tum&secili=${s.id}`} className="text-ufak font-semibold text-ana-koyu hover:underline">
-                        Kayıtlara eklendi
-                      </Link>
+                      <span className="flex flex-wrap items-center gap-x-3 gap-y-1">
+                        <Link href={`/kayitlar?grup=tum&secili=${s.id}`} className="text-ufak font-semibold text-ana-koyu hover:underline">
+                          Kayıtlara eklendi
+                        </Link>
+                        {adiYazilacak.includes(s.id) && (
+                          <Dugme tur="metin" className="text-ufak" disabled={mesgul} onClick={() => void adlariYaz([s.id])}>
+                            Adı kayda yaz
+                          </Dugme>
+                        )}
+                      </span>
                     ) : (
                       <span className="text-ufak text-soluk">Geçildi</span>
                     )}
@@ -317,11 +357,20 @@ export function SonucIzgarasi(props: {
                     if (!("hata" in b)) ek[id] = { ad: b.ad, adres: b.adres };
                   }
                   taramaIsimleriYaz(props.taramaId, ek);
+                  const bos = props.satirlar.filter((x) => kararlar[x.id] === "ilgileniyor" && !kayitliAd(x) && ek[x.id]?.ad).length;
+                  setAdBildirimi(
+                    bos ? `${sayiYaz(bos)} kaydın adı boş — kayıtlara yazmak için 'Bu sayfadaki adları kayıtlara yaz'` : null,
+                  );
                 })();
               }}
             >
               Bu sayfadakileri getir · {sayiYaz(topluBirim)} birim
             </button>
+          )}
+          {adiYazilacak.length > 0 && (
+            <Dugme boyut="kucuk" disabled={mesgul} onClick={() => void adlariYaz(adiYazilacak)}>
+              Bu sayfadaki adları kayıtlara yaz ({sayiYaz(adiYazilacak.length)})
+            </Dugme>
           )}
           {kararsiz.length > 0 && (
             <>

@@ -591,23 +591,45 @@ export function incelemeUygula(
         .run();
     }
     if (inceleme === "ilgileniyor" && adlar) {
-      for (const id of hedef) {
-        const ad = adlar[id]?.trim().slice(0, 160);
-        if (!ad) continue;
-        tx.update(leads)
-          .set({ isletmeAdi: ad })
-          .where(
-            and(
-              eq(leads.tenantId, ctx.tenantId),
-              eq(leads.id, id),
-              or(isNull(leads.isletmeAdi), sql`trim(${leads.isletmeAdi}) = ''`),
-            ),
-          )
-          .run();
-      }
+      for (const id of hedef) bosAdYaz(tx, ctx, id, adlar[id]);
     }
     return { guncellenenIdler: hedef, zatenAyni: kendi.length - hedef.length };
   });
+}
+
+/**
+ * Ad kuralı (İlgilen ve "Adı kayda yaz" ortak): ad yalnızca kaydın işletme adı boşsa (null ya da yalnızca boşluk)
+ * yazılır; dolu ad ezilmez. Adres hiç yazılmaz. ekKosul verilirse (ör. yalnızca ilgilenilmiş) o da aranır.
+ */
+function bosAdYaz(tx: Pick<typeof db, "update">, ctx: TenantContext, id: string, hamAd: string | undefined, ekKosul?: SQL): boolean {
+  const ad = hamAd?.trim().slice(0, 160);
+  if (!ad) return false;
+  return (
+    tx
+      .update(leads)
+      .set({ isletmeAdi: ad, guncellemeTarihi: new Date() })
+      .where(
+        and(
+          eq(leads.tenantId, ctx.tenantId),
+          eq(leads.id, id),
+          or(isNull(leads.isletmeAdi), sql`trim(${leads.isletmeAdi}) = ''`),
+          ekKosul,
+        ),
+      )
+      .run().changes > 0
+  );
+}
+
+/**
+ * Zaten ilgilenilmiş (Kayıtlar'a eklenmiş) ama işletme adı boş kayıtlara ekrandaki adı yazar ("Adı kayda yaz").
+ * Yalnızca bu kiracının ilgilenilmiş kayıtları; adı dolu olan ezilmez. Yazılan kayıtların kimlikleri döner.
+ */
+export function ilgilenilenAdlariYaz(ctx: TenantContext, adlar: Record<string, string>): string[] {
+  const girdiler = Object.entries(adlar);
+  if (!girdiler.length) return [];
+  return db.transaction((tx) =>
+    girdiler.filter(([id, ad]) => bosAdYaz(tx, ctx, id, ad, eq(leads.inceleme, "ilgileniyor"))).map(([id]) => id),
+  );
 }
 
 /** incelemeUygula'nın kısa hali: kararı değişen kayıt sayısı. */

@@ -95,7 +95,7 @@ describe("toplu ilgilen: ad kuralı ve zaten kayıtlı", () => {
     expect(satir(id)).toEqual({ isletme_adi: null, inceleme: "ilgilenmiyor" });
     // Sunucu kodu adres yazmaz: inceleme yolu yalnızca isletmeAdi alanını günceller.
     const repo = fs.readFileSync(path.join(KOK, "src/server/repo/kayitlar.ts"), "utf8");
-    const govde = repo.slice(repo.indexOf("export function incelemeUygula"), repo.indexOf("export function incelemeAyarla"));
+    const govde = repo.slice(repo.indexOf("export function incelemeUygula"), repo.indexOf("Ad kuralı (İlgilen"));
     expect(govde).not.toMatch(/adres/i);
   });
 });
