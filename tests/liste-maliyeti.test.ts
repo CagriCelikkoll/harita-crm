@@ -179,7 +179,7 @@ describe("tarama sonuçlarının incelenmesi", () => {
     const ctx = kiraci();
     const { tarama, kayitlar: g } = googleKayitlari(ctx, 4);
     const y = await incelemeRotasi.POST(post("/api/kayitlar/inceleme", { idler: [g[0].id, g[1].id, baskaninKaydi.id], inceleme: "ilgilenmiyor" }));
-    expect(await y.json()).toEqual({ guncellenen: 2 });
+    expect(await y.json()).toMatchObject({ guncellenen: 2, zatenAyni: 0 });
     await incelemeRotasi.POST(post("/api/kayitlar/inceleme", { idler: [g[2].id], inceleme: "ilgileniyor" }));
     expect(kayitlar.kayitGetir(baska, baskaninKaydi.id)!.inceleme).toBe("incelenmedi");
 

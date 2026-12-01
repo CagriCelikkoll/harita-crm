@@ -340,6 +340,15 @@ const kayitTestleri: Record<keyof typeof kayitlar, () => void> = {
     expect(kayitlar.kayitGetir(B, bKayit.id)).toEqual(bKayit);
     expect(kayitlar.kayitGetir(B, bKisi.id)).toEqual(bKisi);
   },
+  incelemeUygula: () => {
+    // Başka kiracının kaydı ne güncellenir ne de "zaten aynı" sayılır; ad yazılmaz.
+    expect(kayitlar.incelemeUygula(A, [bKayit.id, bKisi.id], "ilgileniyor", { [bKayit.id]: "Sızma" })).toEqual({
+      guncellenenIdler: [],
+      zatenAyni: 0,
+    });
+    expect(kayitlar.kayitGetir(B, bKayit.id)).toEqual(bKayit);
+    expect(kayitlar.kayitGetir(B, bKisi.id)).toEqual(bKisi);
+  },
   incelenmemisSayilari: () => {
     expect(kayitlar.incelenmemisSayilari(A, [bTarama.id]).size).toBe(0);
     expect(kayitlar.incelenmemisSayilari(B, [bTarama.id]).get(bTarama.id)).toBe(2);

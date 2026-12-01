@@ -4,7 +4,9 @@
 // Kartlar Google'dan kendiliğinden veri çekmez. Tarama sırasında gelen ad/adres yalnızca bellek Map'indedir
 // (sayfa yenilenince silinir; sunucuda saklanmaz). Yoksa "Bu sayfadakileri getir" (en fazla 20, Place Details)
 // ya da kayıt başına "Google'dan getir".
-// İlgilen, ekrandaki adı kullanıcının işletme adı alanına yazar; adres yazılmaz.
+// İlgilen, ekrandaki adı kullanıcının işletme adı alanına yazar (yalnızca o alan boşsa); adres yazılmaz.
+// Toplu: kartlardaki seçim kutusu → "Seçilenlerle ilgilen / Seçilenleri geç", ayrıca "Bu sayfadakilerin tümüyle
+// ilgilen". Tekli ile aynı uç (/api/kayitlar/inceleme, en fazla bir sayfa); son toplu işlem "Geri al" ile döner.
 import { Dugme } from "@/components/arayuz/dugme";
 import { useState, useSyncExternalStore } from "react";
 import Link from "next/link";
@@ -18,7 +20,9 @@ import { apiIstek } from "@/lib/api-istemci";
 import { mesafeMetni } from "@/lib/arayuz";
 import { googleKaynakNotu } from "@/lib/google-kaynak-notu";
 import { sayiYaz } from "@/lib/bicim";
+import { OnayKutusu } from "@/components/arayuz/onay-kutusu";
 import { TOPLU_GETIR_AZAMI, topluGetirTahmini } from "@/lib/places-birimleri";
+import { geriAlGruplari, topluSonucMetni } from "@/lib/tarama-toplu";
 import { taramaIsimAbone, taramaIsimAnlik, taramaIsimleriYaz, type TaramaIsmi } from "@/lib/tarama-isimleri";
 import {
   GOOGLE_ADSIZ,
@@ -59,7 +63,12 @@ export function SonucIzgarasi(props: {
   );
   const [mesgul, setMesgul] = useState(false);
   const [hata, setHata] = useState<string | null>(null);
+  const [secili, setSecili] = useState<ReadonlySet<string>>(new Set());
+  const [sonToplu, setSonToplu] = useState<{ metin: string; idler: string[]; onceki: Record<string, IncelemeDurumu> } | null>(null);
   const kararsiz = props.satirlar.filter((s) => kararlar[s.id] === "incelenmedi").map((s) => s.id);
+  // "Tümüyle ilgilen": geçilenler hariç sayfadakiler (zaten ilgilenilenler sunucuda "zaten kayıtlıydı" sayılır).
+  const sayfaIlgilen = props.satirlar.filter((s) => kararlar[s.id] !== "ilgilenmiyor").map((s) => s.id);
+  const seciliIdler = props.satirlar.filter((s) => secili.has(s.id)).map((s) => s.id);
   const isimsiz = props.satirlar.filter((s) => !s.isletmeAdi && !oturum[s.id]?.ad).map((s) => s.id).slice(0, TOPLU_GETIR_AZAMI);
   const topluBirim = topluGetirTahmini(isimsiz.length);
   const topluKotaYetmez = isimsiz.length > 0 && props.kotaKalan < topluBirim;
@@ -71,8 +80,13 @@ export function SonucIzgarasi(props: {
     return b && !("hata" in b) ? b.ad.trim() : "";
   }
 
-  async function isaretle(idler: string[], inceleme: IncelemeDurumu) {
+  type IncelemeYaniti = { guncellenen: number; zatenAyni: number; guncellenenIdler: string[] };
+
+  /** Tekli ve toplu aynı yol. Toplu işlemde sonuç metni ve "Geri al" için önceki kararlar tutulur. */
+  async function isaretle(idler: string[], inceleme: IncelemeDurumu, toplu = false) {
+    if (!idler.length) return;
     setHata(null);
+    setSonToplu(null); // yeni işlem: önceki toplu işlem artık geri alınamaz
     setMesgul(true);
     const adlar: Record<string, string> = {};
     if (inceleme === "ilgileniyor") {
@@ -83,14 +97,52 @@ export function SonucIzgarasi(props: {
         if (ad) adlar[id] = ad;
       }
     }
-    const s = await apiIstek("/api/kayitlar/inceleme", {
+    const s = await apiIstek<IncelemeYaniti>("/api/kayitlar/inceleme", {
       method: "POST",
       govde: { idler, inceleme, ...(Object.keys(adlar).length ? { adlar } : {}) },
     });
     setMesgul(false);
     if (!s.ok) return setHata(s.hata);
-    setKararlar((k) => ({ ...k, ...Object.fromEntries(idler.map((id) => [id, inceleme])) }));
+    const degisen = s.veri.guncellenenIdler;
+    if (toplu) {
+      setSonToplu({
+        metin: topluSonucMetni(inceleme, s.veri.guncellenen, s.veri.zatenAyni),
+        idler: degisen,
+        onceki: Object.fromEntries(degisen.map((id) => [id, kararlar[id] ?? "incelenmedi"])),
+      });
+      setSecili(new Set());
+    }
+    setKararlar((k) => ({ ...k, ...Object.fromEntries(degisen.map((id) => [id, inceleme])) }));
     router.refresh(); // özet sayıları (Places'a gitmez)
+  }
+
+  /** Son toplu işlemi geri alır: kararı değişen her kayıt önceki kararına döner (ad alanına dokunulmaz). */
+  async function topluGeriAl() {
+    if (!sonToplu) return;
+    setHata(null);
+    setMesgul(true);
+    const donen: Record<string, IncelemeDurumu> = {};
+    for (const [durum, idler] of geriAlGruplari(sonToplu.onceki, sonToplu.idler)) {
+      const s = await apiIstek<IncelemeYaniti>("/api/kayitlar/inceleme", { method: "POST", govde: { idler, inceleme: durum } });
+      if (!s.ok) {
+        setHata(s.hata);
+        break;
+      }
+      for (const id of idler) donen[id] = durum;
+    }
+    setMesgul(false);
+    setKararlar((k) => ({ ...k, ...donen }));
+    setSonToplu(null);
+    router.refresh();
+  }
+
+  function secimDegistir(id: string, isaretli: boolean) {
+    setSecili((onceki) => {
+      const yeni = new Set(onceki);
+      if (isaretli) yeni.add(id);
+      else yeni.delete(id);
+      return yeni;
+    });
   }
 
   return (
@@ -119,6 +171,31 @@ export function SonucIzgarasi(props: {
         </p>
       )}
 
+      {sonToplu && (
+        <p role="status" className="flex flex-wrap items-center gap-x-3 gap-y-1 rounded-xl bg-ana-acik px-4 py-2.5 text-sm">
+          {sonToplu.metin}.
+          {sonToplu.idler.length > 0 && (
+            <Dugme tur="metin" disabled={mesgul} onClick={() => void topluGeriAl()}>
+              Geri al
+            </Dugme>
+          )}
+        </p>
+      )}
+
+      {seciliIdler.length > 0 && (
+        <div className="flex flex-wrap items-center gap-2" role="group" aria-label="Seçilen sonuçlar">
+          <Dugme tur="ana" boyut="kucuk" disabled={mesgul} onClick={() => void isaretle(seciliIdler, "ilgileniyor", true)}>
+            Seçilenlerle ilgilen ({sayiYaz(seciliIdler.length)})
+          </Dugme>
+          <Dugme boyut="kucuk" disabled={mesgul} onClick={() => void isaretle(seciliIdler, "ilgilenmiyor", true)}>
+            Seçilenleri geç ({sayiYaz(seciliIdler.length)})
+          </Dugme>
+          <Dugme tur="metin" disabled={mesgul} onClick={() => setSecili(new Set())}>
+            Seçimi kaldır
+          </Dugme>
+        </div>
+      )}
+
       {props.satirlar.length === 0 ? (
         <p className="kart text-soluk">Bu süzgeçte sonuç yok.</p>
       ) : (
@@ -137,8 +214,15 @@ export function SonucIzgarasi(props: {
                   karar === "ilgileniyor" ? "border-2 border-ana" : karar === "ilgilenmiyor" ? "border border-kenar opacity-60" : "border border-kenar"
                 }`}
               >
-                <div className="flex items-start justify-between gap-3">
-                  <div className="flex min-w-0 flex-col gap-1">
+                <div className="flex items-start gap-3">
+                  <OnayKutusu
+                    className="mt-1 shrink-0"
+                    etiket={`Seç: ${s.isletmeAdi ?? yer?.ad ?? GOOGLE_ADSIZ}`}
+                    checked={secili.has(s.id)}
+                    disabled={mesgul}
+                    onChange={(e) => secimDegistir(s.id, e.target.checked)}
+                  />
+                  <div className="flex min-w-0 flex-1 flex-col gap-1">
                     {s.isletmeAdi ? (
                       <span className="text-base font-semibold">{s.isletmeAdi}</span>
                     ) : yer ? (
@@ -240,9 +324,14 @@ export function SonucIzgarasi(props: {
             </button>
           )}
           {kararsiz.length > 0 && (
-            <button type="button" className="dugme dugme-kucuk" disabled={mesgul} onClick={() => void isaretle(kararsiz, "ilgilenmiyor")}>
-              Bu sayfadakileri geç
-            </button>
+            <>
+              <Dugme boyut="kucuk" disabled={mesgul} onClick={() => void isaretle(kararsiz, "ilgilenmiyor", true)}>
+                Bu sayfadakileri geç
+              </Dugme>
+              <Dugme tur="ana" boyut="kucuk" disabled={mesgul} onClick={() => void isaretle(sayfaIlgilen, "ilgileniyor", true)}>
+                Bu sayfadakilerin tümüyle ilgilen
+              </Dugme>
+            </>
           )}
         </div>
       </div>

@@ -557,40 +557,67 @@ export function telefonlaKayitlar(ctx: TenantContext, telefonlar: string[]): { i
   return sonuc;
 }
 
-/** Tarama sonucunun incelenmesini işaretler (İlgilen / İlgilenme). Yalnızca bu kiracının kayıtları; güncellenen sayı. */
-export function incelemeAyarla(
+export type IncelemeSonucu = {
+  /** Kararı gerçekten değişen kayıtlar (Geri al yalnızca bunları eski haline döndürür). */
+  guncellenenIdler: string[];
+  /** Zaten istenen kararda olan kayıtlar (İlgilen'de "zaten kayıtlıydı"); dokunulmaz, ad yazılmaz. */
+  zatenAyni: number;
+};
+
+/**
+ * Tarama sonucunun incelenmesi (İlgilen / Geç / Geri al; tekli ve toplu aynı yol). Yalnızca bu kiracının kayıtları;
+ * başka kiracının kimliği sayılmaz. Zaten istenen kararda olan kayıt atlanır. İlgilen'de ad yalnızca kaydın işletme
+ * adı boşsa yazılır (adres hiç yazılmaz).
+ */
+export function incelemeUygula(
   ctx: TenantContext,
   idler: string[],
   inceleme: IncelemeDurumu,
   adlar?: Record<string, string>,
-): number {
+): IncelemeSonucu {
   const benzersiz = [...new Set(idler)];
-  if (!benzersiz.length) return 0;
+  if (!benzersiz.length) return { guncellenenIdler: [], zatenAyni: 0 };
   return db.transaction((tx) => {
-    const guncel = tx
-      .update(leads)
-      .set({ inceleme, guncellemeTarihi: new Date() })
+    const kendi = tx
+      .select({ id: leads.id, inceleme: leads.inceleme })
+      .from(leads)
       .where(and(eq(leads.tenantId, ctx.tenantId), inArray(leads.id, benzersiz)))
-      .returning({ id: leads.id })
       .all();
+    const hedef = kendi.filter((k) => k.inceleme !== inceleme).map((k) => k.id);
+    if (hedef.length) {
+      tx.update(leads)
+        .set({ inceleme, guncellemeTarihi: new Date() })
+        .where(and(eq(leads.tenantId, ctx.tenantId), inArray(leads.id, hedef)))
+        .run();
+    }
     if (inceleme === "ilgileniyor" && adlar) {
-      for (const k of guncel) {
-        const ad = adlar[k.id]?.trim().slice(0, 160);
+      for (const id of hedef) {
+        const ad = adlar[id]?.trim().slice(0, 160);
         if (!ad) continue;
         tx.update(leads)
           .set({ isletmeAdi: ad })
           .where(
             and(
               eq(leads.tenantId, ctx.tenantId),
-              eq(leads.id, k.id),
+              eq(leads.id, id),
               or(isNull(leads.isletmeAdi), sql`trim(${leads.isletmeAdi}) = ''`),
             ),
           )
           .run();
       }
     }
-    return guncel.length;
+    return { guncellenenIdler: hedef, zatenAyni: kendi.length - hedef.length };
   });
+}
+
+/** incelemeUygula'nın kısa hali: kararı değişen kayıt sayısı. */
+export function incelemeAyarla(
+  ctx: TenantContext,
+  idler: string[],
+  inceleme: IncelemeDurumu,
+  adlar?: Record<string, string>,
+): number {
+  return incelemeUygula(ctx, idler, inceleme, adlar).guncellenenIdler.length;
 }
 
 /** Taramaların incelenmemiş kayıt sayıları (yalnızca bu kiracının taramaları). */

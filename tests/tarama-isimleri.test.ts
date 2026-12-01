@@ -79,7 +79,7 @@ describe("İlgilen", () => {
     expect(incelemeAyarla(a.ctx, [ka.id], "ilgileniyor", { [ka.id]: "Yıldız Kafe" })).toBe(1);
     const ad = db.$client.prepare("select isletme_adi from leads where id = ?").get(ka.id) as { isletme_adi: string };
     expect(ad.isletme_adi).toBe("Yıldız Kafe");
-    expect(incelemeAyarla(a.ctx, [ka.id], "ilgileniyor", { [ka.id]: "Ezilmesin" })).toBe(1);
+    expect(incelemeAyarla(a.ctx, [ka.id], "ilgileniyor", { [ka.id]: "Ezilmesin" })).toBe(0); // zaten ilgileniliyor: atlanır
     const korunan = db.$client.prepare("select isletme_adi from leads where id = ?").get(ka.id) as { isletme_adi: string };
     expect(korunan.isletme_adi).toBe("Yıldız Kafe");
     expect(incelemeAyarla(a.ctx, [kb.id], "ilgileniyor", { [kb.id]: "Başkasının adı" })).toBe(0);
