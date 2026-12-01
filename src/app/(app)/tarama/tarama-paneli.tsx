@@ -11,9 +11,10 @@ import { kullanimDegisti } from "@/components/kullanim-gostergesi";
 import { Harita, haritaAnahtariVar, type Isaret } from "@/components/harita";
 import { TaramaDurumuRozeti } from "@/components/tarama-durumu";
 import { sayiYaz, tarihYaz } from "@/lib/bicim";
-import { aramaMetniDogrula, metinTaramaKotaMesaji, metinTaramaTahminMetni, taramaGecmisMetni } from "@/lib/arama-metni";
+import { aramaMetniDogrula, taramaGecmisMetni } from "@/lib/arama-metni";
 import { KATEGORILER } from "@/lib/kategoriler";
-import { metinTaramaTahmini } from "@/lib/places-birimleri";
+import { taramaSayfaBirimi, taramaTahmini } from "@/lib/places-birimleri";
+import { taramaIsimleriYaz } from "@/lib/tarama-isimleri";
 import {
   KOTA_DOLDU_MESAJI,
   YARICAP_MAX_KM,
@@ -76,6 +77,7 @@ export function TaramaPaneli({
     son?.aramaMetni ? son.kategori || null : son?.kategori || KATEGORILER[0].anahtar,
   );
   const [arama, setArama] = useState(son?.aramaMetni ?? "");
+  const [isimGetir, setIsimGetir] = useState(true);
   const [adres, setAdres] = useState(son?.merkezKaynagi === "adres" ? (son.adresMetni ?? "") : "");
   const [adresMesaji, setAdresMesaji] = useState<string | null>(null);
 
@@ -146,6 +148,7 @@ export function TaramaPaneli({
         yaricapKm,
         kategori: kategori ?? undefined,
         aramaMetni: metinGecerli && metinKarar?.tamam ? metinKarar.metin : undefined,
+        isimGetir,
         merkezKaynagi: kaynak.tur,
         adresMetni: kaynak.adresMetni ?? undefined,
       }),
@@ -158,7 +161,11 @@ export function TaramaPaneli({
     setAktif({ ...tarama, olusturmaTarihi: tarama.olusturmaTarihi });
 
     // Çalıştırma isteği tarama bitene kadar sürer; bu sırada durum yoklanır.
-    const calistir = fetch(`/api/taramalar/${tarama.id}/calistir`, { method: "POST" });
+    const calistir = fetch(`/api/taramalar/${tarama.id}/calistir`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ isimGetir }),
+    });
     yoklama.current = setInterval(async () => {
       const d = await fetch(`/api/taramalar/${tarama.id}`, { cache: "no-store" });
       if (d.ok) setAktif(await d.json());
@@ -167,7 +174,13 @@ export function TaramaPaneli({
     if (yoklama.current) clearInterval(yoklama.current);
     kullanimDegisti();
     if (sonuc?.ok) {
-      const t = (await sonuc.json()) as TaramaOzeti;
+      const t = (await sonuc.json()) as TaramaOzeti & { isimler?: { leadId: string; ad: string; adres: string | null }[] };
+      if (t.isimler?.length) {
+        taramaIsimleriYaz(
+          t.id,
+          Object.fromEntries(t.isimler.map((i) => [i.leadId, { ad: i.ad, adres: i.adres }])),
+        );
+      }
       setAktif(t);
       if (t.durum === "tamamlandi") await isaretleriGetir(t.id);
       // Sonuçlar aşağıda bu taramanınkiler olarak gösterilir.
@@ -217,7 +230,10 @@ export function TaramaPaneli({
   const calisiyor = aktif !== null && !bitti(aktif.durum);
   const cipler = KATEGORILER.slice(0, CIP_SAYISI);
   const digerSecili = kategori !== null && !cipler.some((k) => k.anahtar === kategori);
-  const kotaYetmez = metinGecerli && kota.kalan < metinTaramaTahmini(butce);
+  const tahminiKapali = taramaTahmini(butce, false);
+  const tahminiAcik = taramaTahmini(butce, true);
+  const seciliTahmin = isimGetir ? tahminiAcik : tahminiKapali;
+  const kotaYetmez = kota.kalan < seciliTahmin;
 
   return (
     <div className="flex flex-col gap-8">
@@ -295,7 +311,6 @@ export function TaramaPaneli({
               autoComplete="off"
             />
             {metinKarar && !metinKarar.tamam && <span className="text-ufak text-tehlike">{metinKarar.hata}</span>}
-            {metinGecerli && <span className="text-ufak text-soluk">{metinTaramaTahminMetni(butce)}.</span>}
             {metinGecerli && kategori && (
               <span className="text-ufak text-soluk">Serbest metin aranır; seçili kategori bu aramada kullanılmaz.</span>
             )}
@@ -350,6 +365,15 @@ export function TaramaPaneli({
             />
           </label>
 
+          <label className="flex items-start gap-2 text-sm">
+            <input type="checkbox" className="mt-1" checked={isimGetir} onChange={(e) => setIsimGetir(e.target.checked)} disabled={calisiyor} />
+            <span>İsimleri tarama sırasında getir</span>
+          </label>
+          <p className="text-ufak text-soluk">
+            İsimler kapalı: en fazla {sayiYaz(tahminiKapali)} birim (iç sayfa {taramaSayfaBirimi(false, false)}) · İsimler açık:
+            yaklaşık {sayiYaz(tahminiAcik)} birim (her sayfa {taramaSayfaBirimi(true, false)})
+          </p>
+
           <p className="rounded-xl bg-ic-kutu px-4 py-3.5 text-ufak text-metin-ikincil">
             Tarama birkaç dakika sürebilir; bulunan işletmeler aşağıda incelemeniz için listelenir. İşletme bilgileri
             saklanmaz; Google Haritalar&apos;dan anlık gösterilir.
@@ -369,7 +393,7 @@ export function TaramaPaneli({
           )}
           {kotaYetmez && !kota.doldu && (
             <p role="alert" className="text-sm text-tehlike">
-              {metinTaramaKotaMesaji(butce)}
+              Bu tarama yaklaşık {sayiYaz(seciliTahmin)} birim harcar; aylık kotanız yetmiyor.
             </p>
           )}
           {hata && (

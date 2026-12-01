@@ -44,6 +44,7 @@ describe("Faz 0: listeler Google'dan kendiliğinden veri çekmez", () => {
         karar: "tum",
         kararBaglantisi: { tum: "/tarama", ilgi: "/tarama", gec: "/tarama" },
         sayfalama: { sayfa: 1, sayfaSayisi: 1, toplam: 2, boyut: 50, taban: "/tarama" },
+        kotaKalan: 30000,
       }),
     );
     expect(h).toContain('<span class="text-soluk">Google kaydı · ad girilmemiş</span>');

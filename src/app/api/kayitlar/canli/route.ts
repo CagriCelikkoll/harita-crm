@@ -7,14 +7,21 @@
 //   döner). Adı girilmiş kayıt otomatik istekte hiç çağrılmaz.
 import { NextResponse } from "next/server";
 import { z } from "zod";
+import { TOPLU_GETIR_AZAMI, topluGetirTahmini } from "@/lib/places-birimleri";
 import { KOTA_UYARI_ORANI } from "@/lib/sabitler";
 import { ayniKaynakMi, gecersiz, yasak, yetkisiz } from "@/server/api-yardimci";
 import { apiBaglami } from "@/server/oturum";
 import { kayitlariGetir } from "@/server/repo/kayitlar";
+import { kotaDurumu } from "@/server/repo/kullanim";
 import { canliBilgiGetir, listeBilgisi, type ListeBilgisi } from "@/server/servisler/canli-bilgi";
 
 const Govde = z
-  .object({ idler: z.array(z.string().max(100)).min(1).max(20, "En fazla 20 kayıt."), otomatik: z.boolean().optional() })
+  .object({
+    idler: z.array(z.string().max(100)).min(1).max(TOPLU_GETIR_AZAMI, `En fazla ${TOPLU_GETIR_AZAMI} kayıt.`),
+    otomatik: z.boolean().optional(),
+    /** Sayfadaki isimleri toplu iste: tahmin kotayı aşarsa hiçbir çağrı yapılmaz. */
+    toplu: z.boolean().optional(),
+  })
   .strict();
 
 export async function POST(istek: Request) {
@@ -25,6 +32,9 @@ export async function POST(istek: Request) {
   if (!g.success) return gecersiz(g.error.issues[0]?.message ?? "Geçersiz istek.");
   const otomatik = g.data.otomatik === true;
   const google = kayitlariGetir(ctx, g.data.idler).filter((k) => k.placeId && !(otomatik && k.isletmeAdi));
+  if (!otomatik && google.length > 1 && kotaDurumu(ctx).kalan < topluGetirTahmini(google.length)) {
+    return NextResponse.json({ hata: "Aylık kotanız bu sayfadaki isimleri getirmeye yetmiyor." }, { status: 409 });
+  }
   const canli = await canliBilgiGetir(
     ctx,
     google.map((k) => k.placeId!),

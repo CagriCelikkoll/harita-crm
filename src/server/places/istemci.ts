@@ -29,6 +29,9 @@ const TABAN = "https://places.googleapis.com/v1";
 export const ALAN_MASKELERI = {
   taramaYalnizcaId: "places.id,nextPageToken",
   taramaKonumlu: "places.id,places.location,nextPageToken",
+  // displayName Pro katmanındadır: iç hücre IDs Only'den Text Search Pro'ya çıkar. Adres de Pro'dadır.
+  taramaIsimli: "places.id,places.displayName,places.formattedAddress,nextPageToken",
+  taramaIsimliKonumlu: "places.id,places.displayName,places.formattedAddress,places.location,nextPageToken",
   // Enterprise alanı (telefon, web sitesi, puan, çalışma saatleri) EKLEMEYİN: tüm liste Enterprise'a çıkar.
   // location Essentials alanıdır (Bölge tara kartlarında mesafe); istek zaten Pro faturalandığı için ek ücret yok.
   liste: "id,displayName,formattedAddress,location",
@@ -45,6 +48,8 @@ export const ALAN_MASKELERI = {
 export const CAGRI_SKULARI = {
   taramaYalnizcaId: "textSearchIdsOnly",
   taramaKonumlu: "textSearchPro",
+  taramaIsimli: "textSearchPro",
+  taramaIsimliKonumlu: "textSearchPro",
   liste: "placeDetailsPro",
   detay: "placeDetailsEnterprise",
   adres: "textSearchPro",
@@ -71,15 +76,23 @@ export function metinAramaGovdesi(i: MetinAramaIstegi) {
   };
 }
 
-/** Mevcut tarama maskesi: iç hücre yalnızca kimlik, sınır hücresi kimlik + konum. */
-export function metinAramaMaskesi(konumIste: boolean) {
+/** İç hücre yalnızca kimlik; sınır hücresi konum da ister. isimGetir displayName ve formattedAddress ekler (Pro). */
+export function metinAramaMaskesi(konumIste: boolean, isimGetir = false) {
+  if (isimGetir) return konumIste ? ALAN_MASKELERI.taramaIsimliKonumlu : ALAN_MASKELERI.taramaIsimli;
   return konumIste ? ALAN_MASKELERI.taramaKonumlu : ALAN_MASKELERI.taramaYalnizcaId;
+}
+
+export function metinAramaCagrisi(konumIste: boolean, isimGetir = false): keyof typeof ALAN_MASKELERI {
+  if (isimGetir) return konumIste ? "taramaIsimliKonumlu" : "taramaIsimli";
+  return konumIste ? "taramaKonumlu" : "taramaYalnizcaId";
 }
 
 /** Her çağrının kullanım kalemi (Ayarlar > Kullanım dökümü). */
 export const CAGRI_KALEMLERI = {
   taramaYalnizcaId: "tarama",
   taramaKonumlu: "tarama",
+  taramaIsimli: "tarama",
+  taramaIsimliKonumlu: "tarama",
   liste: "isletmeBilgisi",
   detay: "iletisimBilgisi",
   adres: "tarama",
@@ -235,7 +248,7 @@ function gercekPlacesIstemcisi({ kota, istekSayaci }: IstemciSecenekleri): Place
   return {
     async metinAra(i: MetinAramaIstegi): Promise<MetinAramaYaniti> {
       const govde = metinAramaGovdesi(i);
-      const cagri = i.konumIste ? "taramaKonumlu" : "taramaYalnizcaId";
+      const cagri = metinAramaCagrisi(i.konumIste, i.isimGetir);
       const veri = await istek<{ places?: GooglePlace[]; nextPageToken?: string }>("/places:searchText", cagri, govde);
       return {
         yerler: (veri?.places ?? [])
@@ -243,6 +256,8 @@ function gercekPlacesIstemcisi({ kota, istekSayaci }: IstemciSecenekleri): Place
           .map((p) => ({
             id: p.id,
             konum: p.location ? { lat: p.location.latitude, lng: p.location.longitude } : undefined,
+            ad: p.displayName?.text,
+            adres: p.formattedAddress,
           })),
         sonrakiSayfaTokeni: veri?.nextPageToken || undefined,
       };

@@ -85,8 +85,8 @@ describe("kayıt listesi Places'a kendiliğinden gitmez", () => {
     const ctx = kiraci(0);
     const g = googleKayitlari(ctx, 2).kayitlar;
     expect((await canliRotasi.POST(post("/api/kayitlar/canli", { idler: Array.from({ length: 21 }, (_, i) => `x${i}`) }))).status).toBe(400);
-    const { sonuclar } = await (await canliRotasi.POST(post("/api/kayitlar/canli", { idler: g.map((k) => k.id) }))).json();
-    expect(sonuclar[g[0].id]).toEqual({ hata: "İşletme bilgisi gösterilemiyor (kota doldu)" });
+    const coklu = await canliRotasi.POST(post("/api/kayitlar/canli", { idler: g.map((k) => k.id) }));
+    expect(coklu.status).toBe(409);
     expect(aylikPlacesBirimi(ctx)).toBe(0);
   });
 
@@ -96,7 +96,6 @@ describe("kayıt listesi Places'a kendiliğinden gitmez", () => {
       "src/app/(app)/kayitlar/kayitlar-ekrani.tsx",
       "src/app/(app)/kayitlar/kayit-tablosu.tsx",
       "src/app/(app)/kayitlar/detay-paneli.tsx",
-      "src/app/(app)/tarama/sonuc-izgarasi.tsx",
       "src/app/(app)/kampanyalar/[id]/kampanya-detayi.tsx",
     ]) {
       const kod = fs
@@ -106,6 +105,11 @@ describe("kayıt listesi Places'a kendiliğinden gitmez", () => {
         .join("\n");
       expect(kod, d).not.toMatch(/localStorage|sessionStorage|indexedDB|caches\.open/);
     }
+    // Tarama isimleri yalnızca bellek Map'indedir; sessionStorage ve veritabanı yok. Yenilemede silinir.
+    const oturum = fs.readFileSync(path.join(KOK, "src/lib/tarama-isimleri.ts"), "utf8");
+    expect(oturum).toContain("new Map");
+    expect(oturum).not.toMatch(/sessionStorage|localStorage/);
+    expect(oturum).not.toMatch(/from "@\/server\/db"|leads/);
   });
 });
 

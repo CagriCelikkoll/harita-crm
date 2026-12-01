@@ -256,6 +256,10 @@ const kayitTestleri: Record<keyof typeof kayitlar, () => void> = {
     expect(kayitlar.kayitGetir(B, bKayit.id)).toEqual(bKayit);
     taramalar.taramaSil(A, aTarama.id);
   },
+  placeIdLeadleri: () => {
+    expect(kayitlar.placeIdLeadleri(A, [B_PLACE]).map((k) => k.id)).not.toContain(bKayit.id);
+    expect(kayitlar.placeIdLeadleri(B, [B_PLACE]).map((k) => k.id)).toEqual([bKayit.id]);
+  },
   kayitGuncelle: () => {
     const olaySayisi = olaylar.olaylariListele(B, bKayit.id).length;
     expect(kayitlar.kayitGuncelle(A, bKayit.id, { durum: "kazanildi", notlar: "ele geçirildi" })).toBeNull();

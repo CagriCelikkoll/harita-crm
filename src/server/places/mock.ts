@@ -7,7 +7,7 @@
 // kullanılır. Sabit hat davranışı gereken testler mockPlaces.sabitHatlar ile o yerler için "0 (212) 000 xx xx"
 // (yerel numara 0 ile başlamaz; gerçek abone olamaz) ister; demo ortamı aynı şeyi PLACES_MOCK_SABIT_HAT (virgülle
 // ayrılmış place_id'ler) ile ister (scripts/demo-sabitler.ts).
-import { CAGRI_KALEMLERI, cagriBirimi, metinAramaGovdesi, metinAramaMaskesi, type IstemciSecenekleri } from "./istemci";
+import { CAGRI_KALEMLERI, cagriBirimi, metinAramaCagrisi, metinAramaGovdesi, metinAramaMaskesi, type IstemciSecenekleri } from "./istemci";
 import { kotaKontrol, type LatLng, type MetinAramaIstegi, type PlacesIstemcisi, type YerBilgisi } from "./tipler";
 
 const ADIM = 0.004; // ≈ 445 m enlem
@@ -63,8 +63,9 @@ export function mockPlacesIstemcisi({ kota, istekSayaci }: IstemciSecenekleri = 
 
   return {
     async metinAra(istek: MetinAramaIstegi) {
-      kotaKontrol(kota, cagriBirimi(istek.konumIste ? "taramaKonumlu" : "taramaYalnizcaId"), "tarama"); // gerçek istemci gibi: kota yoksa istek yapılmaz
-      mockPlaces.aramalar.push({ govde: metinAramaGovdesi(istek), alanMaskesi: metinAramaMaskesi(istek.konumIste) });
+      const cagri = metinAramaCagrisi(istek.konumIste, istek.isimGetir);
+      kotaKontrol(kota, cagriBirimi(cagri), "tarama"); // gerçek istemci gibi: kota yoksa istek yapılmaz
+      mockPlaces.aramalar.push({ govde: metinAramaGovdesi(istek), alanMaskesi: metinAramaMaskesi(istek.konumIste, istek.isimGetir) });
       if (mockPlaces.aramalar.length > 200) mockPlaces.aramalar.shift();
       await gecikme();
       istekSayaci?.(1);
@@ -85,7 +86,14 @@ export function mockPlacesIstemcisi({ kota, istekSayaci }: IstemciSecenekleri = 
       const sayfa = bulunan.slice(baslangic, Math.min(baslangic + SAYFA, toplam));
       const sonraki = baslangic + SAYFA < toplam ? String(baslangic + SAYFA) : undefined;
       return {
-        yerler: sayfa.map((y) => (istek.konumIste ? { id: y.id, konum: y.konum } : { id: y.id })),
+        yerler: sayfa.map((y) => {
+          const temel = istek.isimGetir ? mockTemelBilgi(y.id, idCoz(y.id) ?? { tur, i: 0, j: 0 }) : null;
+          return {
+            id: y.id,
+            ...(istek.konumIste ? { konum: y.konum } : {}),
+            ...(temel ? { ad: temel.ad, adres: temel.adres } : {}),
+          };
+        }),
         sonrakiSayfaTokeni: sonraki,
       };
     },

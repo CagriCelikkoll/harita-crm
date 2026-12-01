@@ -4,7 +4,7 @@ import { metinTaramaTahmini } from "@/lib/places-birimleri";
 import { KOTA_DOLDU_MESAJI } from "@/lib/sabitler";
 import { placesIstemcisiOlustur } from "../places/istemci";
 import type { TenantContext } from "../repo/baglam";
-import { kayitlariEkle } from "../repo/kayitlar";
+import { kayitlariEkle, placeIdLeadleri } from "../repo/kayitlar";
 import { konumlariKaydet } from "../repo/konumlar";
 import { kotaDurumu } from "../repo/kullanim";
 import { kotaKapisi } from "./kota";
@@ -27,9 +27,18 @@ export function metinTaramaEngeli(ctx: TenantContext, butce = taramaButcesi()): 
  * yazılır; arayüz GET /api/taramalar/[id] ile ilerlemeyi okur.
  * Tarama bu kiracıya ait değilse null döner (çağıran 404 verir).
  */
-export async function taramaCalistir(ctx: TenantContext, id: string): Promise<Tarama | null> {
+export type TaramaIsmi = { leadId: string; ad: string; adres: string | null };
+
+export async function taramaCalistir(
+  ctx: TenantContext,
+  id: string,
+  secenek: { isimGetir?: boolean } = {},
+): Promise<(Tarama & { isimler: TaramaIsmi[] }) | null> {
   const tarama = taramaBaslat(ctx, id);
-  if (!tarama) return taramaGetir(ctx, id); // yok (null → 404) veya zaten başlatılmış
+  if (!tarama) {
+    const mevcut = taramaGetir(ctx, id); // yok (null → 404) veya zaten başlatılmış
+    return mevcut ? { ...mevcut, isimler: [] } : null;
+  }
 
   let istekSayisi = 0;
   const istemci = placesIstemcisiOlustur({
@@ -52,12 +61,18 @@ export async function taramaCalistir(ctx: TenantContext, id: string): Promise<Ta
       sorgu: metin ?? kategori!.sorgu,
       ...(metin ? {} : { tur: kategori!.tur }),
       butce: taramaButcesi(),
+      isimGetir: secenek.isimGetir,
       istemci,
       ilerleme: (d) => taramaGuncelle(ctx, id, { istekSayisi: d.istekSayisi, bulunanSayisi: d.bulunanSayisi }),
     });
     kayitlariEkle(ctx, id, sonuc.placeIdler);
     konumlariKaydet(ctx, sonuc.konumlar);
-    return taramaGuncelle(ctx, id, {
+    const adlar = new Map(sonuc.isimler.map((i) => [i.placeId, i]));
+    const isimler: TaramaIsmi[] = placeIdLeadleri(ctx, [...adlar.keys()]).flatMap((k) => {
+      const i = adlar.get(k.placeId);
+      return i ? [{ leadId: k.id, ad: i.ad, adres: i.adres }] : [];
+    });
+    const biten = taramaGuncelle(ctx, id, {
       durum: "tamamlandi",
       bulunanSayisi: sonuc.placeIdler.length,
       istekSayisi,
@@ -66,13 +81,15 @@ export async function taramaCalistir(ctx: TenantContext, id: string): Promise<Ta
       hataMesaji: sonuc.kotaDoldu ? `${KOTA_DOLDU_MESAJI} Tarama kısmi olarak tamamlandı.` : null,
       tamamlanmaTarihi: new Date(),
     });
+    return biten ? { ...biten, isimler } : biten;
   } catch (hata) {
     console.error("Tarama hatası", id, hata);
-    return taramaGuncelle(ctx, id, {
+    const hatali = taramaGuncelle(ctx, id, {
       durum: "hata",
       hataMesaji: (hata as Error).message.slice(0, 500),
       istekSayisi,
       tamamlanmaTarihi: new Date(),
     });
+    return hatali ? { ...hatali, isimler: [] } : hatali;
   }
 }

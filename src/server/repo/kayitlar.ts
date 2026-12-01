@@ -165,6 +165,18 @@ export function kayitGetir(ctx: TenantContext, id: string): Kayit | null {
 }
 
 /** Bir taramanın bulduğu place_id'leri kayıt olarak ekler; var olanlar atlanır. */
+/** Bu kiracının place_id → kayıt kimliği. Başka kiracının kaydı dönmez. Google içeriği okunmaz. */
+export function placeIdLeadleri(ctx: TenantContext, placeIdler: string[]): { id: string; placeId: string }[] {
+  const benzersiz = [...new Set(placeIdler)].filter(Boolean);
+  if (!benzersiz.length) return [];
+  return db
+    .select({ id: leads.id, placeId: leads.placeId })
+    .from(leads)
+    .where(and(eq(leads.tenantId, ctx.tenantId), inArray(leads.placeId, benzersiz)))
+    .all()
+    .flatMap((k) => (k.placeId ? [{ id: k.id, placeId: k.placeId }] : []));
+}
+
 export function kayitlariEkle(ctx: TenantContext, scanId: string, placeIdler: string[]) {
   return db.transaction((tx) => {
     const tarama = tx
@@ -546,13 +558,39 @@ export function telefonlaKayitlar(ctx: TenantContext, telefonlar: string[]): { i
 }
 
 /** Tarama sonucunun incelenmesini işaretler (İlgilen / İlgilenme). Yalnızca bu kiracının kayıtları; güncellenen sayı. */
-export function incelemeAyarla(ctx: TenantContext, idler: string[], inceleme: IncelemeDurumu): number {
-  if (!idler.length) return 0;
-  return db
-    .update(leads)
-    .set({ inceleme, guncellemeTarihi: new Date() })
-    .where(and(eq(leads.tenantId, ctx.tenantId), inArray(leads.id, [...new Set(idler)])))
-    .run().changes;
+export function incelemeAyarla(
+  ctx: TenantContext,
+  idler: string[],
+  inceleme: IncelemeDurumu,
+  adlar?: Record<string, string>,
+): number {
+  const benzersiz = [...new Set(idler)];
+  if (!benzersiz.length) return 0;
+  return db.transaction((tx) => {
+    const guncel = tx
+      .update(leads)
+      .set({ inceleme, guncellemeTarihi: new Date() })
+      .where(and(eq(leads.tenantId, ctx.tenantId), inArray(leads.id, benzersiz)))
+      .returning({ id: leads.id })
+      .all();
+    if (inceleme === "ilgileniyor" && adlar) {
+      for (const k of guncel) {
+        const ad = adlar[k.id]?.trim().slice(0, 160);
+        if (!ad) continue;
+        tx.update(leads)
+          .set({ isletmeAdi: ad })
+          .where(
+            and(
+              eq(leads.tenantId, ctx.tenantId),
+              eq(leads.id, k.id),
+              or(isNull(leads.isletmeAdi), sql`trim(${leads.isletmeAdi}) = ''`),
+            ),
+          )
+          .run();
+      }
+    }
+    return guncel.length;
+  });
 }
 
 /** Taramaların incelenmemiş kayıt sayıları (yalnızca bu kiracının taramaları). */

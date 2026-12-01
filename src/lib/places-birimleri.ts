@@ -44,7 +44,30 @@ export const METIN_ARAMA_BIRIMI = PLACES_BIRIMLERI.textSearchPro;
 
 /** Serbest metin taramasının başlamadan gösterilen birim tahmini (aylık kota bu kadarını karşılamalı). */
 export function metinTaramaTahmini(butce: number): number {
-  return Math.max(0, Math.floor(butce)) * METIN_ARAMA_BIRIMI;
+  return taramaTahmini(butce, true);
+}
+
+/**
+ * Tarama üst sınırı. İsim kapalıyken iç sayfa 0 birimdir ama sınır sayfası Pro olabileceği için tavan yine bütçe × Pro'dur.
+ * İsim açıkken displayName her sayfayı Text Search Pro yapar (iç sayfa da 32 birim). Kaynak: PLACES_FIYAT_TARIHI, textSearchPro.
+ */
+export function taramaTahmini(butce: number, isimGetir: boolean): number {
+  // Tavan: isim kapalıyken sınır sayfası, açıkken her sayfa Pro olabilir. İç sayfa farkı taramaSayfaBirimi'ndedir.
+  const sayfa = Math.max(0, Math.floor(butce));
+  return sayfa * taramaSayfaBirimi(isimGetir, true);
+}
+
+/** Bir tarama sayfasının birimi. İsim istenmeyen iç sayfa ücretsizdir; isim veya konum Pro'dur. */
+export function taramaSayfaBirimi(isimGetir: boolean, konumIste: boolean): number {
+  if (!isimGetir && !konumIste) return PLACES_BIRIMLERI.textSearchIdsOnly;
+  return PLACES_BIRIMLERI.textSearchPro;
+}
+
+/** Sonuç sayfasındaki toplu Place Details (Pro) tahmini. En fazla 20 kayıt. */
+export const TOPLU_GETIR_AZAMI = 20;
+
+export function topluGetirTahmini(adet: number): number {
+  return Math.min(TOPLU_GETIR_AZAMI, Math.max(0, Math.floor(adet))) * PLACES_BIRIMLERI.placeDetailsPro;
 }
 
 export const PLACES_ISLEMLERI: { islem: string; sku: PlacesSku }[] = [

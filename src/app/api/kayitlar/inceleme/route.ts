@@ -8,7 +8,12 @@ import { apiBaglami } from "@/server/oturum";
 import { incelemeAyarla } from "@/server/repo/kayitlar";
 
 const Govde = z
-  .object({ idler: z.array(z.string().max(100)).min(1).max(50), inceleme: z.enum(INCELEME_DURUMLARI) })
+  .object({
+    idler: z.array(z.string().max(100)).min(1).max(50),
+    inceleme: z.enum(INCELEME_DURUMLARI),
+    /** İlgilen: ekrandaki ad, kullanıcının işletme adı alanına. Adres kabul edilmez. */
+    adlar: z.record(z.string().max(100), z.string().max(160)).optional(),
+  })
   .strict();
 
 export async function POST(istek: Request) {
@@ -17,6 +22,6 @@ export async function POST(istek: Request) {
   if (!ctx) return yetkisiz();
   const g = Govde.safeParse(await istek.json().catch(() => null));
   if (!g.success) return gecersiz(g.error.issues[0]?.message ?? "Geçersiz istek.");
-  const guncellenen = incelemeAyarla(ctx, g.data.idler, g.data.inceleme);
+  const guncellenen = incelemeAyarla(ctx, g.data.idler, g.data.inceleme, g.data.adlar);
   return NextResponse.json({ guncellenen }, { headers: { "Cache-Control": "no-store" } });
 }

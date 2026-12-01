@@ -83,6 +83,7 @@ export default async function TaramaSayfasi({ searchParams }: PageProps<"/tarama
             karar={karar}
             kararBaglantisi={Object.fromEntries(TARAMA_KARARLARI.map((k) => [k, baglanti(k)])) as Record<TaramaKarari, string>}
             sayfalama={{ sayfa: sonuc.sayfa, sayfaSayisi: sonuc.sayfaSayisi, toplam: sonuc.toplam, boyut: sonuc.boyut, taban: baglanti(karar) }}
+            kotaKalan={kota.kalan}
           />
         )}
       </TaramaPaneli>

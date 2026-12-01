@@ -24,6 +24,8 @@ export type TaramaParametreleri = {
   tur?: string;
   /** Bu taramada yapılabilecek en fazla Places isteği. */
   butce: number;
+  /** Ad ve adres istenir (iç sayfa da Pro). Sonuçlar veritabanına yazılmaz. */
+  isimGetir?: boolean;
   /** Bu boyutun altındaki hücreler bölünmez (metre). */
   minHucreM?: number;
   istemci: PlacesIstemcisi;
@@ -40,11 +42,14 @@ export type TaramaSonucu = {
   kapsamTamam: boolean;
   /** Tarama, çalışma alanının aylık Places kotası dolduğu için durdu. */
   kotaDoldu: boolean;
+  /** İsim istenmişse place_id → ad/adres. Yalnızca bellek; repo yazmaz. */
+  isimler: { placeId: string; ad: string; adres: string | null }[];
 };
 
 export async function bolgeTara(p: TaramaParametreleri): Promise<TaramaSonucu> {
   const minHucreM = p.minHucreM ?? 400;
   const bulunan = new Map<string, LatLng | undefined>();
+  const isimler = new Map<string, { ad: string; adres: string | null }>();
   const kuyruk = [daireyiKapsayanKare(p.merkez, p.yaricapM)];
   let istekSayisi = 0;
   let hucreSayisi = 0;
@@ -74,6 +79,7 @@ export async function bolgeTara(p: TaramaParametreleri): Promise<TaramaSonucu> {
           ...(p.tur ? { tur: p.tur } : {}),
           alan: hucre,
           konumIste,
+          isimGetir: p.isimGetir,
           sayfaTokeni,
         });
       } catch (hata) {
@@ -88,6 +94,7 @@ export async function bolgeTara(p: TaramaParametreleri): Promise<TaramaSonucu> {
       for (const yer of yanit.yerler) {
         if (konumIste && (!yer.konum || mesafeM(yer.konum, p.merkez) > p.yaricapM)) continue;
         if (!bulunan.has(yer.id) || (yer.konum && !bulunan.get(yer.id))) bulunan.set(yer.id, yer.konum);
+        if (p.isimGetir && yer.ad && !isimler.has(yer.id)) isimler.set(yer.id, { ad: yer.ad, adres: yer.adres ?? null });
       }
       p.ilerleme?.({ istekSayisi, bulunanSayisi: bulunan.size });
 
@@ -113,5 +120,6 @@ export async function bolgeTara(p: TaramaParametreleri): Promise<TaramaSonucu> {
     hucreSayisi,
     kapsamTamam,
     kotaDoldu,
+    isimler: [...isimler.entries()].map(([placeId, i]) => ({ placeId, ad: i.ad, adres: i.adres })),
   };
 }

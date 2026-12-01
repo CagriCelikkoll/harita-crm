@@ -8,6 +8,7 @@ export async function POST(istek: Request, { params }: RouteContext<"/api/tarama
   if (!ayniKaynakMi(istek)) return yasak();
   const ctx = await apiBaglami();
   if (!ctx) return yetkisiz();
-  const tarama = await taramaCalistir(ctx, (await params).id);
+  const govde = (await istek.json().catch(() => null)) as { isimGetir?: unknown } | null;
+  const tarama = await taramaCalistir(ctx, (await params).id, { isimGetir: govde?.isimGetir === true });
   return tarama ? NextResponse.json(tarama) : bulunamadi();
 }

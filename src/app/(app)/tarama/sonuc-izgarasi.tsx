@@ -1,12 +1,12 @@
 "use client";
 // Bölge tara > taramanın sonuçları (docs/tasarim/Tarama.dc.html): 280 px'lik kart ızgarası, kartta Google'daki ad,
 // adres ve merkeze mesafe; İlgilen / Geç, karar sonrası etiket ve Geri al.
-// Kartlar Google'dan kendiliğinden veri çekmez (listeyi açmak kullanım harcamaz): adı girilmemiş kayıtta nötr yer tutucu
-// ve "Google'dan getir" (yalnızca o kayıt için; "aylık kullanımdan düşer"). Getirilen ad, adres ve konum yalnızca
-// bellekte tutulur (components/google-bilgisi.tsx); önbellekte olan kayıt istek yapmadan gösterilir. İlgilen'e basınca ad alanı açılmaz: işletmenin adı Kayıtlar'da,
-// kendi kaydınıza yazılır (Google'daki ad bu alana aktarılmaz).
+// Kartlar Google'dan kendiliğinden veri çekmez. Tarama sırasında gelen ad/adres yalnızca bellek Map'indedir
+// (sayfa yenilenince silinir; sunucuda saklanmaz). Yoksa "Bu sayfadakileri getir" (en fazla 20, Place Details)
+// ya da kayıt başına "Google'dan getir".
+// İlgilen, ekrandaki adı kullanıcının işletme adı alanına yazar; adres yazılmaz.
 import { Dugme } from "@/components/arayuz/dugme";
-import { useState } from "react";
+import { useState, useSyncExternalStore } from "react";
 import Link from "next/link";
 import { Sayfalama } from "@/components/arayuz/sayfalama";
 import { useRouter } from "next/navigation";
@@ -18,6 +18,8 @@ import { apiIstek } from "@/lib/api-istemci";
 import { mesafeMetni } from "@/lib/arayuz";
 import { googleKaynakNotu } from "@/lib/google-kaynak-notu";
 import { sayiYaz } from "@/lib/bicim";
+import { TOPLU_GETIR_AZAMI, topluGetirTahmini } from "@/lib/places-birimleri";
+import { taramaIsimAbone, taramaIsimAnlik, taramaIsimleriYaz, type TaramaIsmi } from "@/lib/tarama-isimleri";
 import {
   GOOGLE_ADSIZ,
   TARAMA_KARAR_ADLARI,
@@ -39,11 +41,18 @@ export function SonucIzgarasi(props: {
   kararBaglantisi: Record<TaramaKarari, string>;
   /** Sayfalama: sayfasız adres (?tarama=&karar=), sayfa ?sonuc= parametresinde. */
   sayfalama: { sayfa: number; sayfaSayisi: number; toplam: number; boyut: number; taban: string };
+  kotaKalan: number;
 }) {
   const router = useRouter();
   // Otomatik istek yok: yalnızca önbellekte olanlar hemen görünür (istek yapılmaz); gerisi "Google'dan getir" ile.
   const google = useGoogleBilgisi(props.satirlar.map((s) => s.id));
-  // Bu ekranda kullanıcının Google'dan getirdikleri (not: "aylık kullanımdan düşer"); diğerleri önbellekten.
+  const ham = useSyncExternalStore(taramaIsimAbone, () => taramaIsimAnlik(props.taramaId), () => "{}");
+  let oturum: Record<string, TaramaIsmi> = {};
+  try {
+    oturum = ham ? (JSON.parse(ham) as Record<string, TaramaIsmi>) : {};
+  } catch {
+    oturum = {};
+  }
   const [getirilenler, setGetirilenler] = useState<ReadonlySet<string>>(new Set());
   const [kararlar, setKararlar] = useState<Record<string, IncelemeDurumu>>(() =>
     Object.fromEntries(props.satirlar.map((s) => [s.id, s.inceleme])),
@@ -51,11 +60,33 @@ export function SonucIzgarasi(props: {
   const [mesgul, setMesgul] = useState(false);
   const [hata, setHata] = useState<string | null>(null);
   const kararsiz = props.satirlar.filter((s) => kararlar[s.id] === "incelenmedi").map((s) => s.id);
+  const isimsiz = props.satirlar.filter((s) => !s.isletmeAdi && !oturum[s.id]?.ad).map((s) => s.id).slice(0, TOPLU_GETIR_AZAMI);
+  const topluBirim = topluGetirTahmini(isimsiz.length);
+  const topluKotaYetmez = isimsiz.length > 0 && props.kotaKalan < topluBirim;
+
+  function ekrandakiAd(id: string): string {
+    const oturumAd = oturum[id]?.ad?.trim();
+    if (oturumAd) return oturumAd;
+    const b = google.bilgi.get(id);
+    return b && !("hata" in b) ? b.ad.trim() : "";
+  }
 
   async function isaretle(idler: string[], inceleme: IncelemeDurumu) {
     setHata(null);
     setMesgul(true);
-    const s = await apiIstek("/api/kayitlar/inceleme", { method: "POST", govde: { idler, inceleme } });
+    const adlar: Record<string, string> = {};
+    if (inceleme === "ilgileniyor") {
+      for (const id of idler) {
+        const satir = props.satirlar.find((s) => s.id === id);
+        if (satir?.isletmeAdi?.trim()) continue;
+        const ad = ekrandakiAd(id);
+        if (ad) adlar[id] = ad;
+      }
+    }
+    const s = await apiIstek("/api/kayitlar/inceleme", {
+      method: "POST",
+      govde: { idler, inceleme, ...(Object.keys(adlar).length ? { adlar } : {}) },
+    });
     setMesgul(false);
     if (!s.ok) return setHata(s.hata);
     setKararlar((k) => ({ ...k, ...Object.fromEntries(idler.map((id) => [id, inceleme])) }));
@@ -94,7 +125,9 @@ export function SonucIzgarasi(props: {
         <ul className="grid grid-cols-[repeat(auto-fill,minmax(280px,1fr))] gap-4">
           {props.satirlar.map((s) => {
             const b = google.bilgi.get(s.id);
-            const yer = b && !("hata" in b) ? b : null;
+            const onbellek = b && !("hata" in b) ? b : null;
+            const saklanan = oturum[s.id];
+            const yer = onbellek ?? (saklanan ? { ad: saklanan.ad, adres: saklanan.adres, konum: null } : null);
             const karar = kararlar[s.id];
             const yukleniyor = google.yukleniyor.has(s.id);
             return (
@@ -181,6 +214,31 @@ export function SonucIzgarasi(props: {
           <GoogleAtfi />
         </span>
         <div className="flex flex-wrap gap-2">
+          {isimsiz.length > 0 && (
+            <button
+              type="button"
+              className="dugme dugme-kucuk"
+              disabled={mesgul || topluKotaYetmez || google.yukleniyor.size > 0}
+              onClick={() => {
+                if (topluKotaYetmez) return;
+                setGetirilenler((g) => new Set([...g, ...isimsiz]));
+                void (async () => {
+                  const s = await apiIstek<{ sonuclar: Record<string, { ad: string; adres: string | null } | { hata: string }> }>(
+                    "/api/kayitlar/canli",
+                    { method: "POST", govde: { idler: isimsiz, toplu: true } },
+                  );
+                  if (!s.ok) return setHata(s.hata);
+                  const ek: Record<string, TaramaIsmi> = {};
+                  for (const [id, b] of Object.entries(s.veri.sonuclar)) {
+                    if (!("hata" in b)) ek[id] = { ad: b.ad, adres: b.adres };
+                  }
+                  taramaIsimleriYaz(props.taramaId, ek);
+                })();
+              }}
+            >
+              Bu sayfadakileri getir · {sayiYaz(topluBirim)} birim
+            </button>
+          )}
           {kararsiz.length > 0 && (
             <button type="button" className="dugme dugme-kucuk" disabled={mesgul} onClick={() => void isaretle(kararsiz, "ilgilenmiyor")}>
               Bu sayfadakileri geç

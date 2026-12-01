@@ -125,7 +125,8 @@ describe("sonuç ve geçmiş", () => {
     );
     expect(html).toContain("Metin: yazılım şirketi · Kadıköy · 2 km");
     expect(html).toContain("Ne arıyorsunuz?");
-    expect(html).toContain("Bu arama yaklaşık");
+    expect(html).toContain("İsimler açık");
+    expect(html).toContain("İsimleri tarama sırasında getir");
   });
 });
 

@@ -11,11 +11,14 @@ export type MetinAramaIstegi = {
   alan: Dikdortgen;
   /** true ise places.location da istenir (Text Search Pro SKU); false ise yalnızca ID (Essentials IDs Only). */
   konumIste: boolean;
+  /** true ise displayName ve formattedAddress de istenir; iç sayfa da Text Search Pro olur. Sonuç saklanmaz. */
+  isimGetir?: boolean;
   sayfaTokeni?: string;
 };
 
 export type MetinAramaYaniti = {
-  yerler: { id: string; konum?: LatLng }[];
+  /** ad ve adres yalnızca isimGetir maskesinde gelir; çağıran bunları veritabanına yazmaz. */
+  yerler: { id: string; konum?: LatLng; ad?: string; adres?: string }[];
   sonrakiSayfaTokeni?: string;
 };
 
