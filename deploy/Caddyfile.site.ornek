@@ -1,0 +1,30 @@
+# Tanıtım sitesi — örnek site bloğu. Uygulamanın Caddy bloğunun yerine geçmez; dosyanın sonuna eklenir.
+# ornek.alanadi yazan yeri aldığınız alan adıyla değiştirin (site/sitemap.xml, site/robots.txt ve sayfalardaki
+# canonical / Open Graph adreslerinde de aynı isim var).
+# Kök, depodaki site/ klasörünün kopyasıdır: /var/www/harita-site
+# Dosyanın en üstündeki e-posta bloğu (varsa) uygulamayla ortaktır; bu örneğe ikinci bir tane eklemeyin.
+# Doğrulama: sudo caddy validate --config /etc/caddy/Caddyfile && sudo systemctl reload caddy
+
+ornek.alanadi {
+	encode zstd gzip
+
+	root * /var/www/harita-site
+	file_server
+
+	header {
+		Strict-Transport-Security "max-age=31536000"
+		X-Content-Type-Options "nosniff"
+		Referrer-Policy "strict-origin-when-cross-origin"
+		X-Frame-Options "DENY"
+		Content-Security-Policy "default-src 'self'; script-src 'none'; style-src 'self' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; img-src 'self'; base-uri 'self'; form-action 'none'; frame-ancestors 'none'; object-src 'none'"
+		-Server
+	}
+
+	log {
+		output file /var/log/caddy/harita-site.log {
+			roll_size 20MiB
+			roll_keep 10
+			roll_keep_for 720h
+		}
+	}
+}
