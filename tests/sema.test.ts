@@ -52,6 +52,7 @@ const BEYAZ_LISTE: Record<string, string[]> = {
     "whatsapp_sablonu", "whatsapp_gunluk_sinir",
     "mesaj_saklama_gun", "medya_saklama_gun", "okundu_bildirimi", // gelen kutusu (0020)
     "iys_kontrolu", // 0027
+    "dusuk_kalite_saat_siniri", // 0035: düşük kalitede 24 saatte en fazla bir onaylı kampanya
     "otomatik_kapatma_gun", // 0032: gelen kutusu sessiz sohbetleri kapatma
   ],
   // Denetim kaydı (0027): ayar değişikliğinin kim / ne zaman / ne (kullanıcı adı anlık kopya).

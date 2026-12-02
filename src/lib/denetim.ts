@@ -1,5 +1,6 @@
 // Denetim kaydı (denetim_kayitlari) görünümü: "Geçmişi göster" listeleri (Ayarlar > Gönderen bilgileri > İYS kontrolü,
 // Kayıtlar > Toplu işlem geçmişi). Saf işlevler; kayıtlar repo/denetim.ts'ten, yalnızca yöneticiye gösterilir.
+import { DENETIM_DUSUK_KALITE_SAAT_SINIRI } from "./kalite-onay";
 import { DENETIM_IYS_KONTROLU } from "./mesajlasma";
 
 /** Toplu kayıt işleminin denetim olayı (repo/kayitlar.ts kayitlariTopluGuncelle yazar). */
@@ -12,14 +13,23 @@ export const DENETIM_SOHBET_SILME = "sohbet_silme";
 export const DENETIM_KAMPANYA_KALITE_ONAYI = "kampanya_kalite_onayi";
 
 /** Listelenebilen denetim olayları (/api/denetim?olay=). */
-export const GECMIS_OLAYLARI = [DENETIM_IYS_KONTROLU, DENETIM_TOPLU_KAYIT, DENETIM_SOHBET_SILME, DENETIM_KAMPANYA_KALITE_ONAYI] as const;
+export const GECMIS_OLAYLARI = [
+  DENETIM_IYS_KONTROLU,
+  DENETIM_TOPLU_KAYIT,
+  DENETIM_SOHBET_SILME,
+  DENETIM_KAMPANYA_KALITE_ONAYI,
+  DENETIM_DUSUK_KALITE_SAAT_SINIRI,
+] as const;
 export type GecmisOlayi = (typeof GECMIS_OLAYLARI)[number];
 
 /** İstemciye giden denetim satırı. */
 export type DenetimSatiri = { id: string; tarih: string; kullanici: string | null; deger: string | null; aciklama: string | null };
 
+/** Aç / kapa denetim kaydının yeni değeri (İYS kontrolü, düşük kalite 24 saat sınırı). */
+export const acikKapaliAdi = (deger: string | null) => (deger === "acik" ? "Açıldı" : deger === "kapali" ? "Kapatıldı" : (deger ?? "—"));
+
 /** İYS kontrolü kaydının yeni değeri. */
-export const iysDegeriAdi = (deger: string | null) => (deger === "acik" ? "Açıldı" : deger === "kapali" ? "Kapatıldı" : (deger ?? "—"));
+export const iysDegeriAdi = acikKapaliAdi;
 
 const TOPLU_ISLEM_ADLARI: Record<string, string> = {
   etiket_ekle: "Etiket ekle",

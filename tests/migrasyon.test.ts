@@ -83,4 +83,20 @@ describe("migration'lar", () => {
     expect(s.pragma("foreign_key_check")).toEqual([]);
     s.close();
   });
+
+  it("0035 mevcut ileti ayarını kapatır; yeni satırın varsayılanı açıktır", () => {
+    const db = veritabaniAc(path.join(gecici, "0035.db"));
+    const s = db.$client;
+    migrasyonlariUygula(db, ilkMigrasyonlar(35)); // 0000–0034
+    s.prepare("insert into tenants (id, ad, slug) values ('t1', 'Eski', 'eski')").run();
+    s.prepare("insert into ileti_ayarlari (tenant_id) values ('t1')").run();
+
+    migrasyonlariUygula(db, DRIZZLE);
+
+    expect(s.prepare("select dusuk_kalite_saat_siniri n from ileti_ayarlari where tenant_id = 't1'").get()).toEqual({ n: 0 });
+    s.prepare("insert into tenants (id, ad, slug) values ('t2', 'Yeni', 'yeni')").run();
+    s.prepare("insert into ileti_ayarlari (tenant_id) values ('t2')").run();
+    expect(s.prepare("select dusuk_kalite_saat_siniri n from ileti_ayarlari where tenant_id = 't2'").get()).toEqual({ n: 1 });
+    s.close();
+  });
 });

@@ -386,6 +386,9 @@ export const iletiAyarlari = sqliteTable("ileti_ayarlari", {
   // İYS kontrolü (0027): kapalıyken WhatsApp kampanya / şablonunda bireysel alıcı için İYS beyanı aranmaz (izin, ret,
   // engel, test modu, saat ve limit aynen). Değişiklikler denetim_kayitlari'na yazılır.
   iysKontrolu: integer("iys_kontrolu", { mode: "boolean" }).notNull().default(true),
+  // Düşük kalitede aynı numarada 24 saatte en fazla bir onaylı kampanya (0035). Yeni satırlarda açık.
+  // Mevcut satırlar migration'da kapatılır; anahtarın her değişimi denetim_kayitlari'na yazılır.
+  dusukKaliteSaatSiniri: integer("dusuk_kalite_saat_siniri", { mode: "boolean" }).notNull().default(true),
   // Gelen kutusu otomatik kapatma (0032): bu kadar gün sessiz kalan açık sohbet günlük bakımda kapanır; null = kapalı.
   otomatikKapatmaGun: integer("otomatik_kapatma_gun"),
   guncellemeTarihi: zaman("guncelleme_tarihi").notNull().default(simdi),

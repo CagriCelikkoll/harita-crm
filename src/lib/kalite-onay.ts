@@ -6,8 +6,10 @@ import { tarihYaz } from "./bicim";
 export const KALITE_RED_AZAMI_ALICI = 50;
 /** Orta kalitede onaysız alıcı tavanı; fazlası onay kutusu ister. */
 export const KALITE_ORTA_AZAMI_ALICI = 100;
-/** Aynı numara, düşük kalitede, bu pencerede en fazla bir onaylı kampanya. */
+/** Aynı numara, düşük kalitede, bu pencerede en fazla bir onaylı kampanya. Ayar kapalıysa pencere uygulanmaz. */
 export const KALITE_RED_ONAY_PENCERE_MS = 24 * 60 * 60 * 1000;
+/** Ayarlar → WhatsApp anahtarının denetim olayı (açıldı / kapatıldı). */
+export const DENETIM_DUSUK_KALITE_SAAT_SINIRI = "dusuk_kalite_saat_siniri";
 /** Onay penceresindeki zorunlu kutu. İşaretlenmeden "Yine de başlat" pasiftir. */
 export const KALITE_ONAY_KUTUSU = "Riskleri anladım, sorumluluk işletmemizdedir";
 

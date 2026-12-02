@@ -146,7 +146,7 @@ export type WhatsappOzeti = {
   kalite: Kalite | null;
   /** Son kalite okumasının zamanı (ISO); hiç okunmadıysa null. */
   sonKontrol: string | null;
-  /** Bu numarada son 24 saatte düşük kalite onayı kullanıldı mı. */
+  /** Bu numarada son 24 saatte düşük kalite onayı kullanıldı mı. Saat sınırı kapalıysa her zaman false. */
   redOnayHakkiDoldu: boolean;
   /** Meta hesap kilidinin uyarısı (131031, 368, 131042); doluyken gerçek kampanya başlatılamaz. */
   hesapKilidi: string | null;
@@ -236,6 +236,7 @@ function whatsappOzeti(
   w: ReturnType<typeof whatsappKararlari>,
   gonderilecek: number,
   simdi: Date,
+  saatSiniriAcik: boolean,
 ): WhatsappOzeti {
   const { numara, sablon, eslem, c } = w;
   const limit = c ? (limitKatmaniSayisi(c.baglanti.limitKatmani) ?? 250) : null;
@@ -250,9 +251,10 @@ function whatsappOzeti(
     testModu: w.testModu,
     kalite: kaliteNormalize(c?.baglanti.kalite),
     sonKontrol: c?.baglanti.sonKontrol?.toISOString() ?? null,
-    redOnayHakkiDoldu: c
-      ? redKaliteOnaySayisi(ctx, numara.id, new Date(simdi.getTime() - KALITE_RED_ONAY_PENCERE_MS)) >= 1
-      : false,
+    redOnayHakkiDoldu:
+      saatSiniriAcik && c
+        ? redKaliteOnaySayisi(ctx, numara.id, new Date(simdi.getTime() - KALITE_RED_ONAY_PENCERE_MS)) >= 1
+        : false,
     hesapKilidi: c?.baglanti.hesapKilidiKodu != null ? hesapKilidiMesaji(c.baglanti.hesapKilidiKodu) : null,
     limitPayi: limit === null || !Number.isFinite(limit) ? null : Math.max(1, Math.floor((limit * c!.baglanti.uygulamaPayi) / 100)),
     son24Saat: c ? whatsappSon24Saat(ctx, simdi, "") : 0,
@@ -303,7 +305,7 @@ function hazirla(ctx: TenantContext, g: KampanyaGirdisi, simdi: Date, tekilAday?
   const sinir = gunlukSinir(ayar, g.kanal);
   let bugunKalan = Math.max(0, sinir - sayacDegeri(ctx, g.kanal, gunAnahtari(baslangic)));
   const ilk = kararlar.find((x) => x.karar.uygun)?.kayit;
-  const whatsapp = wa ? whatsappOzeti(ctx, wa, gonderilecek, simdi) : null;
+  const whatsapp = wa ? whatsappOzeti(ctx, wa, gonderilecek, simdi, ayar.dusukKaliteSaatSiniri) : null;
   if (whatsapp && !sandbox && whatsapp.limitPayi !== null) {
     bugunKalan = Math.min(bugunKalan, Math.max(0, whatsapp.limitPayi - whatsapp.son24Saat));
   }
@@ -459,8 +461,8 @@ function kampanyaYaz(
 
 /**
  * Duraklatılmış WhatsApp kampanyasını devam ettirir (yalnızca yönetici). Bağlantı Meta'dan yeniden test edilir.
- * Kalite hâlâ kırmızıysa devam, başlatmadaki onay kutusunun aynısını ister, kalan alıcı 50'yi aşamaz ve
- * başlatmayla aynı 24 saat sayacına takılır.
+ * Kalite hâlâ kırmızıysa devam, başlatmadaki onay kutusunun aynısını ister ve kalan alıcı 50'yi aşamaz.
+ * Saat sınırı açıksa başlatmayla aynı 24 saat sayacına takılır; kapalıysa sayaç uygulanmaz.
  * Meta hesap kilidi kalkmadıysa devam ettirilmez.
  */
 export async function kampanyayiDevamEttir(
@@ -486,8 +488,10 @@ export async function kampanyayiDevamEttir(
     if (!c) throw new KampanyaHatasi("Kampanyanın gönderen numarası artık doğrulanmış değil (Ayarlar → WhatsApp → Bağlantıyı test et).");
     if (kaliteNormalize(c.baglanti.kalite) === "RED") {
       if (k.sayilar.kuyrukta > KALITE_RED_AZAMI_ALICI) throw new KampanyaHatasi(KALITE_RED_ALICI_UYARISI);
-      const pencere = new Date(simdi.getTime() - KALITE_RED_ONAY_PENCERE_MS);
-      if (redKaliteOnaySayisi(ctx, k.baglantiId, pencere, k.id) >= 1) throw new KampanyaHatasi(KALITE_RED_SURE_UYARISI);
+      if (iletiAyarlariGetir(ctx).dusukKaliteSaatSiniri) {
+        const pencere = new Date(simdi.getTime() - KALITE_RED_ONAY_PENCERE_MS);
+        if (redKaliteOnaySayisi(ctx, k.baglantiId, pencere, k.id) >= 1) throw new KampanyaHatasi(KALITE_RED_SURE_UYARISI);
+      }
       if (secenek?.onay !== true) throw new KampanyaHatasi(KALITE_RED_DEVAM_ENGELI, KALITE_ONAY_GEREKLI);
       redOnay = { alici: k.sayilar.kuyrukta, simdi };
     }

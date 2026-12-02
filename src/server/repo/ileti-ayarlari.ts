@@ -1,6 +1,7 @@
 // Çalışma alanının ticari ileti bilgileri ve gönderim kuralları (ileti_ayarlari, kiracı başına tek satır).
 import { eq } from "drizzle-orm";
 import { VARSAYILAN_MEDYA_SAKLAMA_GUN, VARSAYILAN_MESAJ_SAKLAMA_GUN } from "@/lib/gelen-kutusu";
+import { DENETIM_DUSUK_KALITE_SAAT_SINIRI } from "@/lib/kalite-onay";
 import {
   DENETIM_IYS_KONTROLU,
   IYS_KAPATMA_ONAY_METNI,
@@ -33,6 +34,7 @@ const varsayilan = (tenantId: string): IletiAyarlari => ({
   medyaSaklamaGun: VARSAYILAN_MEDYA_SAKLAMA_GUN,
   okunduBildirimi: true,
   iysKontrolu: true,
+  dusukKaliteSaatSiniri: true,
   otomatikKapatmaGun: null,
   guncellemeTarihi: new Date(0),
 });
@@ -112,6 +114,43 @@ export function iysKontroluDegistir(ctx: TenantContext, g: { acik: boolean; onay
         olay: DENETIM_IYS_KONTROLU,
         deger: g.acik ? "acik" : "kapali",
         aciklama: g.acik ? "İYS kontrolü açıldı." : `İYS kontrolü kapatıldı. Onaylanan beyan: "${IYS_KAPATMA_ONAY_METNI}"`,
+        tarih: simdi,
+      })
+      .run();
+    return true;
+  });
+}
+
+/**
+ * Düşük kalitede 24 saatte en fazla bir onaylı kampanya kuralını açar / kapatır (yalnızca yönetici).
+ * Değer gerçekten değiştiyse ayar ve denetim kaydı tek işlemde yazılır; değişmediyse hiçbir şey yazılmaz.
+ * Satır yokken varsayılan açıktır. Değişti mi döner.
+ */
+export function dusukKaliteSaatSiniriDegistir(ctx: TenantContext, acik: boolean, simdi = new Date()): boolean {
+  yoneticiOlmali(ctx);
+  return db.transaction((tx) => {
+    const mevcut = tx
+      .select({ dusukKaliteSaatSiniri: iletiAyarlari.dusukKaliteSaatSiniri })
+      .from(iletiAyarlari)
+      .where(eq(iletiAyarlari.tenantId, ctx.tenantId))
+      .get();
+    if ((mevcut?.dusukKaliteSaatSiniri ?? true) === acik) return false;
+    tx.insert(iletiAyarlari)
+      .values({ ...varsayilan(ctx.tenantId), dusukKaliteSaatSiniri: acik, guncellemeTarihi: simdi, tenantId: ctx.tenantId })
+      .onConflictDoUpdate({ target: iletiAyarlari.tenantId, set: { dusukKaliteSaatSiniri: acik, guncellemeTarihi: simdi } })
+      .run();
+    const ad = tx.select({ ad: user.name }).from(user).where(eq(user.id, ctx.userId)).get()?.ad ?? null;
+    tx.insert(denetimKayitlari)
+      .values({
+        id: crypto.randomUUID(),
+        tenantId: ctx.tenantId,
+        kullaniciId: ctx.userId || null,
+        kullaniciAdi: ad,
+        olay: DENETIM_DUSUK_KALITE_SAAT_SINIRI,
+        deger: acik ? "acik" : "kapali",
+        aciklama: acik
+          ? "Düşük kalitede 24 saatte en fazla 1 onaylı kampanya açıldı."
+          : "Düşük kalitede 24 saatte en fazla 1 onaylı kampanya kapatıldı.",
         tarih: simdi,
       })
       .run();

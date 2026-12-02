@@ -1,4 +1,5 @@
 // Mesajlaşma ayarlarının istemciye giden biçimi. Sağlayıcı kimlik bilgileri YOKTUR: yalnızca "tanımlı mı".
+import { DENETIM_DUSUK_KALITE_SAAT_SINIRI } from "@/lib/kalite-onay";
 import { DENETIM_IYS_KONTROLU, KANALLAR, type Kanal } from "@/lib/mesajlasma";
 import type { TenantContext } from "../repo/baglam";
 import { denetimKayitlariListele } from "../repo/denetim";
@@ -30,6 +31,20 @@ export type MesajlasmaAyarlariDto = {
   /** SMS için ayrıca eksik olanlar (ret numarası). */
   smsEksikAyarlar: string[];
 };
+
+export type DusukKaliteSaatSiniriDto = {
+  acik: boolean;
+  sonDegisiklik: { acik: boolean; kullanici: string | null; tarih: string } | null;
+};
+
+/** Ayarlar → WhatsApp anahtarı ve son denetim kaydı. Satır yoksa açık sayılır. */
+export function dusukKaliteSaatSiniriDto(ctx: TenantContext): DusukKaliteSaatSiniriDto {
+  const son = denetimKayitlariListele(ctx, { olay: DENETIM_DUSUK_KALITE_SAAT_SINIRI, limit: 1 })[0];
+  return {
+    acik: iletiAyarlariGetir(ctx).dusukKaliteSaatSiniri,
+    sonDegisiklik: son ? { acik: son.deger === "acik", kullanici: son.kullaniciAdi, tarih: son.tarih.toISOString() } : null,
+  };
+}
 
 export function mesajlasmaAyarlariDto(ctx: TenantContext): MesajlasmaAyarlariDto {
   const a = iletiAyarlariGetir(ctx);

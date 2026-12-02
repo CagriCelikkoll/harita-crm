@@ -497,6 +497,13 @@ const iletiAyarlariTestleri: Record<keyof typeof iletiAyarlari, () => void> = {
     expect(iletiAyarlari.iysKontroluDegistir(A, { acik: true })).toBe(true);
     expect(denetim.denetimKayitlariListele(A).every((d) => d.tenantId === A.tenantId)).toBe(true);
   },
+  dusukKaliteSaatSiniriDegistir: () => {
+    expect(iletiAyarlari.dusukKaliteSaatSiniriDegistir(A, false)).toBe(true);
+    expect(iletiAyarlari.iletiAyarlariGetir(A).dusukKaliteSaatSiniri).toBe(false);
+    expect(iletiAyarlari.iletiAyarlariGetir(B).dusukKaliteSaatSiniri).toBe(true);
+    expect(denetim.denetimKayitlariListele(A, { olay: "dusuk_kalite_saat_siniri" }).every((d) => d.tenantId === A.tenantId)).toBe(true);
+    expect(denetim.denetimKayitlariListele(B, { olay: "dusuk_kalite_saat_siniri" })).toEqual([]);
+  },
 };
 
 const denetimTestleri: Record<keyof typeof denetim, () => void> = {

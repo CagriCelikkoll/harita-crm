@@ -1,20 +1,27 @@
 // Düşük (RED) ve orta (YELLOW / ORANGE) kalitede toplu kampanya: yönetici onayı, 50 / 100 alıcı, 24 saat,
 // duraklamış kampanyayı devam ettirme, denetim kaydı. Gelen kutusu yanıtı, Fayda ile yeniden başlatma ve tekil
 // yönlendirme bu kuralın dışındadır; hesap kilidi onları da durdurur.
-import { beforeEach, describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import type { TenantContext } from "@/server/repo/baglam";
+
+const oturum = vi.hoisted(() => ({ ctx: null as TenantContext | null }));
+vi.mock("@/server/oturum", () => ({ apiBaglami: async () => oturum.ctx }));
+
 import { DENETIM_KAMPANYA_KALITE_ONAYI, GECMIS_OLAYLARI } from "@/lib/denetim";
 import {
+  DENETIM_DUSUK_KALITE_SAAT_SINIRI,
   kaliteBaslatKarari,
   kaliteOnayNotu,
   KALITE_ONAY_GEREKLI,
   KALITE_RED_ALICI_UYARISI,
   KALITE_RED_AZAMI_ALICI,
+  KALITE_RED_DEVAM_ENGELI,
   KALITE_RED_ONAY_PENCERE_MS,
   KALITE_RED_SURE_UYARISI,
 } from "@/lib/kalite-onay";
 import { tarihYaz } from "@/lib/bicim";
 import { db } from "@/server/db";
-import type { TenantContext } from "@/server/repo/baglam";
+import { YetkiHatasi } from "@/server/repo/baglam";
 import { denetimKayitlariListele } from "@/server/repo/denetim";
 import { sohbetBaslat } from "@/server/repo/gelen-kutusu";
 import { kampanyaAdayiGetir, kampanyaGetir, redKaliteOnaySayisi } from "@/server/repo/kampanyalar";
@@ -27,7 +34,8 @@ import { sohbetMesajiGonder } from "@/server/servisler/gelen-kutusu";
 import { kampanyaBaslat, kampanyaOzeti, kampanyayiDevamEttir, tekilKampanyaBaslat, type KampanyaGirdisi } from "@/server/servisler/kampanya";
 import * as wa from "@/server/servisler/whatsapp-api";
 import { mockWhatsapp, mockWhatsappSifirla } from "@/server/whatsapp-api/mock";
-import { iletiAyarlariGuncelle } from "@/server/repo/ileti-ayarlari";
+import { dusukKaliteSaatSiniriDegistir, iletiAyarlariGetir, iletiAyarlariGuncelle } from "@/server/repo/ileti-ayarlari";
+import { POST as saatSiniriPost } from "@/app/api/ayarlar/dusuk-kalite-saat-siniri/route";
 import { kiraciOlustur, kullaniciOlustur } from "./yardimci/fabrika";
 
 const SIMDI = new Date("2026-10-29T09:00:00Z");
@@ -118,7 +126,10 @@ function kuyruguTemizle() {
   db.$client.prepare("update message_queue set durum = 'iptal' where durum in ('kuyrukta', 'gonderiliyor')").run();
 }
 
-beforeEach(() => mockWhatsappSifirla());
+beforeEach(() => {
+  mockWhatsappSifirla();
+  oturum.ctx = null;
+});
 
 describe("kalite kararı", () => {
   const temel = { sandbox: false, gonderilecek: 10, kalite: "GREEN", redOnayHakkiDoldu: false };
@@ -380,5 +391,155 @@ describe("izolasyon", () => {
     expect(kb.tenantId).toBe(b.tenantId);
     expect(denetimKayitlariListele(ctx, { olay: DENETIM_KAMPANYA_KALITE_ONAYI })).toEqual([]);
     expect(denetimKayitlariListele(b, { olay: DENETIM_KAMPANYA_KALITE_ONAYI })).toHaveLength(1);
+  });
+});
+
+describe("24 saat anahtarı", () => {
+  const istek = (govde: unknown) =>
+    saatSiniriPost(
+      new Request("https://crm.ornek.test/api/ayarlar/dusuk-kalite-saat-siniri", { method: "POST", body: JSON.stringify(govde) }),
+    );
+
+  it("yeni alanda açık; kapalıyken başlatma ve devam sayacı uygulamaz, açıkken uygular", async () => {
+    const { ctx, sablon } = await kur("AnahtarAcik");
+    expect(iletiAyarlariGetir(ctx).dusukKaliteSaatSiniri).toBe(true);
+    testModunuKapat(ctx);
+    kuyruguTemizle();
+    kisiler(ctx, 1, 1200);
+    const id = sablon("kampanya_tanitim").id;
+    kaliteAyarla(ctx, "RED");
+    kampanyaBaslat(ctx, girdi(id, ONAY), SIMDI);
+    expect(kampanyaOzeti(ctx, girdi(id), SIMDI).whatsapp?.redOnayHakkiDoldu).toBe(true);
+    expect(() => kampanyaBaslat(ctx, girdi(id, { ...ONAY, ad: "İkinci açık" }), SIMDI)).toThrow(KALITE_RED_SURE_UYARISI);
+
+    const { ctx: duranCtx, sablon: duranSablon } = await kur("AnahtarDevam");
+    testModunuKapat(duranCtx);
+    kuyruguTemizle();
+    kisiler(duranCtx, 1, 1300);
+    const duranId = duranSablon("kampanya_tanitim").id;
+    const duran = kampanyaBaslat(duranCtx, girdi(duranId), SIMDI);
+    kaliteAyarla(duranCtx, "RED");
+    await tur();
+    kampanyaBaslat(duranCtx, girdi(duranId, { ...ONAY, ad: "Sayacı dolduran" }), SIMDI);
+    await expect(kampanyayiDevamEttir(duranCtx, duran.id, { onay: true, simdi: SIMDI })).rejects.toThrow(KALITE_RED_SURE_UYARISI);
+
+    expect(dusukKaliteSaatSiniriDegistir(duranCtx, false, SIMDI)).toBe(true);
+    expect(kampanyaOzeti(duranCtx, girdi(duranId), SIMDI).whatsapp?.redOnayHakkiDoldu).toBe(false);
+    await kampanyayiDevamEttir(duranCtx, duran.id, { onay: true, simdi: SIMDI });
+    expect(kampanyaGetir(duranCtx, duran.id)?.durum).toBe("calisiyor");
+    const ikinci = kampanyaBaslat(duranCtx, girdi(duranId, { ...ONAY, ad: "Kapalıyken ikinci" }), SIMDI);
+    expect(ikinci.kaliteOnayKalite).toBe("RED");
+
+    expect(dusukKaliteSaatSiniriDegistir(duranCtx, true, SIMDI)).toBe(true);
+    expect(kampanyaOzeti(duranCtx, girdi(duranId), SIMDI).whatsapp?.redOnayHakkiDoldu).toBe(true);
+    expect(() => kampanyaBaslat(duranCtx, girdi(duranId, { ...ONAY, ad: "Yeniden açık" }), SIMDI)).toThrow(KALITE_RED_SURE_UYARISI);
+  });
+
+  it("kapalıyken yönetici, onay kutusu ve 50 alıcı durur; üye başlatamaz", async () => {
+    const { ctx, sablon } = await kur("AnahtarKapali");
+    testModunuKapat(ctx);
+    kuyruguTemizle();
+    dusukKaliteSaatSiniriDegistir(ctx, false, SIMDI);
+    const liste = kisiler(ctx, 51, 1400);
+    const id = sablon("kampanya_tanitim").id;
+    kaliteAyarla(ctx, "RED");
+    const uye = kullaniciOlustur("AnahtarUye");
+    db.$client.prepare("insert into memberships (user_id, tenant_id, rol) values (?, ?, 'uye')").run(uye.id, ctx.tenantId);
+    const uyeCtx = baglamUret(uye.id, ctx.tenantId)!;
+    expect(() => kampanyaBaslat(uyeCtx, girdi(id, ONAY), SIMDI)).toThrow(/yönetici/);
+    expect(() => kampanyaBaslat(ctx, girdi(id, ONAY), SIMDI)).toThrow(KALITE_RED_ALICI_UYARISI);
+    db.$client.prepare("delete from leads where id = ?").run(liste[liste.length - 1].id);
+    expect(() => kampanyaBaslat(ctx, girdi(id), SIMDI)).toThrow(/kalite puanı düşük/);
+    kaliteAyarla(ctx, "GREEN");
+    const yesil = kampanyaBaslat(ctx, girdi(id, { ad: "Duracak" }), SIMDI);
+    kaliteAyarla(ctx, "RED");
+    await tur();
+    expect(kampanyaGetir(ctx, yesil.id)?.durum).toBe("duraklatildi");
+    await expect(kampanyayiDevamEttir(ctx, yesil.id, { simdi: SIMDI })).rejects.toMatchObject({
+      message: KALITE_RED_DEVAM_ENGELI,
+      kod: KALITE_ONAY_GEREKLI,
+    });
+    await kampanyayiDevamEttir(ctx, yesil.id, { onay: true, simdi: SIMDI });
+    expect(kampanyaGetir(ctx, yesil.id)?.durum).toBe("calisiyor");
+  });
+
+  it("51 kuyruk kapalıyken de devam etmez", async () => {
+    const { ctx, sablon } = await kur("AnahtarDevam50");
+    testModunuKapat(ctx);
+    kuyruguTemizle();
+    dusukKaliteSaatSiniriDegistir(ctx, false, SIMDI);
+    kisiler(ctx, 51, 1600);
+    const k = kampanyaBaslat(ctx, girdi(sablon("kampanya_tanitim").id), SIMDI);
+    kaliteAyarla(ctx, "RED");
+    await tur();
+    await expect(kampanyayiDevamEttir(ctx, k.id, { onay: true, simdi: SIMDI })).rejects.toThrow(KALITE_RED_ALICI_UYARISI);
+    expect(kampanyaGetir(ctx, k.id)?.durum).toBe("duraklatildi");
+  });
+
+  it("yalnızca yönetici değiştirir; her değişim denetlenir; aynı değer yazılmaz; başka alan etkilenmez", async () => {
+    const { ctx, kullanici } = await kur("AnahtarYetki");
+    const { ctx: b } = await kur("AnahtarB");
+    expect(iletiAyarlariGetir(ctx).dusukKaliteSaatSiniri).toBe(true);
+    expect(iletiAyarlariGetir(b).dusukKaliteSaatSiniri).toBe(true);
+    const uye = kullaniciOlustur("AnahtarYetkiUye");
+    db.$client.prepare("insert into memberships (user_id, tenant_id, rol) values (?, ?, 'uye')").run(uye.id, ctx.tenantId);
+    const uyeCtx = baglamUret(uye.id, ctx.tenantId)!;
+    expect(() => dusukKaliteSaatSiniriDegistir(uyeCtx, false)).toThrow(YetkiHatasi);
+    oturum.ctx = uyeCtx;
+    const yasak = await istek({ acik: false });
+    expect(yasak.status).toBe(403);
+    expect(iletiAyarlariGetir(ctx).dusukKaliteSaatSiniri).toBe(true);
+    expect(denetimKayitlariListele(ctx, { olay: DENETIM_DUSUK_KALITE_SAAT_SINIRI })).toEqual([]);
+
+    expect(dusukKaliteSaatSiniriDegistir(ctx, false, SIMDI)).toBe(true);
+    expect(dusukKaliteSaatSiniriDegistir(ctx, false, SIMDI)).toBe(false);
+    const acildi = new Date(SIMDI.getTime() + 60_000);
+    expect(dusukKaliteSaatSiniriDegistir(ctx, true, acildi)).toBe(true);
+    const kayitlar = denetimKayitlariListele(ctx, { olay: DENETIM_DUSUK_KALITE_SAAT_SINIRI });
+    expect(kayitlar.map((d) => d.deger)).toEqual(["acik", "kapali"]);
+    expect(kayitlar[0].tarih).toEqual(acildi);
+
+    oturum.ctx = ctx;
+    const gecersiz = await istek({ acik: "hayir" });
+    expect(gecersiz.status).toBe(400);
+    const kapali = await istek({ acik: false });
+    expect(kapali.status).toBe(200);
+    expect(await kapali.json()).toMatchObject({
+      acik: false,
+      mesaj: "Düşük kalitede 24 saat sınırı kapatıldı.",
+      sonDegisiklik: { acik: false, kullanici: kullanici.name },
+    });
+    expect(denetimKayitlariListele(ctx, { olay: DENETIM_DUSUK_KALITE_SAAT_SINIRI })[0].deger).toBe("kapali");
+    expect(kayitlar.every((d) => d.kullaniciAdi === kullanici.name && d.tenantId === ctx.tenantId)).toBe(true);
+    expect(GECMIS_OLAYLARI).toContain(DENETIM_DUSUK_KALITE_SAAT_SINIRI);
+    expect(iletiAyarlariGetir(b).dusukKaliteSaatSiniri).toBe(true);
+    expect(denetimKayitlariListele(b, { olay: DENETIM_DUSUK_KALITE_SAAT_SINIRI })).toEqual([]);
+  });
+
+  it("kapalı anahtar başka kiracının sayacını ve toplu dışındaki yolları değiştirmez", async () => {
+    kuyruguTemizle();
+    const { ctx, sablon } = await kur("AnahtarIzoleA");
+    const { ctx: b, sablon: sb } = await kur("AnahtarIzoleB");
+    testModunuKapat(ctx);
+    testModunuKapat(b);
+    dusukKaliteSaatSiniriDegistir(ctx, false, SIMDI);
+    const [kisi] = kisiler(ctx, 1, 1700);
+    kisiler(b, 1, 1800);
+    kaliteAyarla(ctx, "RED");
+    kaliteAyarla(b, "RED");
+    const id = sablon("kampanya_tanitim").id;
+    const idb = sb("kampanya_tanitim").id;
+    kampanyaBaslat(ctx, girdi(id, ONAY), SIMDI);
+    expect(kampanyaBaslat(ctx, girdi(id, { ...ONAY, ad: "A2" }), SIMDI).kaliteOnayKalite).toBe("RED");
+    kampanyaBaslat(b, girdi(idb, ONAY), SIMDI);
+    expect(() => kampanyaBaslat(b, girdi(idb, { ...ONAY, ad: "B2" }), SIMDI)).toThrow(KALITE_RED_SURE_UYARISI);
+    expect(redKaliteOnaySayisi(b, N(b), new Date(0))).toBe(1);
+    expect(redKaliteOnaySayisi(ctx, N(ctx), new Date(0))).toBe(2);
+
+    const aday = kampanyaAdayiGetir(ctx, kisi.id)!;
+    const tekil = tekilKampanyaBaslat(ctx, girdi(id, { ad: "Tekil" }), aday, SIMDI);
+    expect(tekil.tekil).toBe(true);
+    expect(tekil.kaliteOnayKalite).toBeNull();
+    expect(redKaliteOnaySayisi(ctx, N(ctx), new Date(0))).toBe(2);
   });
 });
