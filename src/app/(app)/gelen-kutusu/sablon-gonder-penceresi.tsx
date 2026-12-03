@@ -29,13 +29,17 @@ import { WhatsappOnizlemesi } from "../kampanyalar/yeni/mesaj-onizlemesi";
 
 export function SablonGonderPenceresi(props: {
   bilgi: YonlendirmeBilgisi;
-  sohbetId: string;
+  /** Yönlendiren sohbet. Yeni sohbet ve kayıt ayrıntısında null. */
+  sohbetId: string | null;
+  /** Kayıt ayrıntısından açıldıysa bu kayıt. */
+  leadId?: string | null;
+  baslangicAd?: string;
   onKapat: () => void;
   onGonderildi: (s: YonlendirmeSonucu) => void;
 }) {
   const [telefon, setTelefon] = useState(props.bilgi.yerel);
   const [bilgi, setBilgi] = useState(props.bilgi);
-  const [ad, setAd] = useState("");
+  const [ad, setAd] = useState(props.baslangicAd ?? "");
   const [aliciTuru, setAliciTuru] = useState<AliciTuru | "">("");
   const numaralar = props.bilgi.numaralar;
   const [baglantiId, setBaglantiId] = useState(
@@ -57,14 +61,17 @@ export function SablonGonderPenceresi(props: {
     if (!gecerli || normal === bilgi.telefon) return;
     let iptal = false;
     const z = setTimeout(async () => {
-      const y = await apiIstek<YonlendirmeBilgisi>("/api/yonlendirme/bilgi", { method: "POST", govde: { sohbetId: props.sohbetId, telefon: normal } });
+      const y = await apiIstek<YonlendirmeBilgisi>("/api/yonlendirme/bilgi", {
+        method: "POST",
+        govde: { telefon: normal, ...(props.sohbetId ? { sohbetId: props.sohbetId } : {}), ...(props.leadId ? { leadId: props.leadId } : {}) },
+      });
       if (!iptal && y.ok) setBilgi(y.veri);
     }, 300);
     return () => {
       iptal = true;
       clearTimeout(z);
     };
-  }, [gecerli, normal, bilgi.telefon, props.sohbetId]);
+  }, [gecerli, normal, bilgi.telefon, props.sohbetId, props.leadId]);
 
   const kayit = gecerli && bilgi.telefon === normal ? bilgi.kayit : null;
   const etkinTur: AliciTuru | "" = kayit?.aliciTuru ?? aliciTuru;
@@ -95,7 +102,8 @@ export function SablonGonderPenceresi(props: {
                 : null;
 
   const girdi = {
-    sohbetId: props.sohbetId,
+    ...(props.sohbetId ? { sohbetId: props.sohbetId } : {}),
+    ...(props.leadId ? { leadId: props.leadId } : {}),
     telefon: normal ?? telefon,
     ad: ad.trim() || null,
     aliciTuru: etkinTur || undefined,

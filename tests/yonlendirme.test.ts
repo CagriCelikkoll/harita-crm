@@ -16,7 +16,8 @@ const { db } = await import("@/server/db");
 const { _baglamDamgala } = await import("@/server/repo/baglam");
 const { iletiAyarlariGuncelle } = await import("@/server/repo/ileti-ayarlari");
 const kampanyaRepo = await import("@/server/repo/kampanyalar");
-const { kayitGetir, kisileriEkle } = await import("@/server/repo/kayitlar");
+const { kayitGetir, kayitlariEkle, kisileriEkle, taramaKayitlari } = await import("@/server/repo/kayitlar");
+const { taramaOlustur } = await import("@/server/repo/taramalar");
 const { olaylariListele } = await import("@/server/repo/olaylar");
 const { engelEkle, retIsle } = await import("@/server/repo/engel-listesi");
 const { sayacAyir } = await import("@/server/repo/gonderim-sayaci");
@@ -377,6 +378,97 @@ describe("yetki ve kullanıcı başına günlük sınır", () => {
     // Yönetici (başka kullanıcı) aynı gün gönderebilir; üye ertesi gün yeniden gönderebilir.
     expect(y.yonlendirmeOzeti(k.ctx, ikinci, SIMDI).engel).toBeNull();
     expect(y.yonlendirmeOzeti(uye, ikinci, new Date("2026-11-24T09:00:00Z")).engel).toBeNull();
+  });
+});
+
+describe("yeni sohbet (yönlendiren sohbet yok)", () => {
+  const elleGirdi = (k: Kurulum, d: Partial<YGirdi> = {}) => girdi(k, { sohbetId: null, telefon: "0544 222 33 44", izinKaynagi: "dogrudan_izin", ...d });
+
+  it("kayıt yoksa kaynak Elle başlatılan sohbet; yönlendiren sohbete not düşmez; üye de gönderir; bireyselde müşteri yönlendirdi yok", async () => {
+    const hazir = await kur("ElleYeni");
+    const uyeKullanici = kullaniciOlustur("ElleUye");
+    const uye = _baglamDamgala({ tenantId: hazir.ctx.tenantId, userId: uyeKullanici.id, rol: "uye" });
+    expect(y.yeniSohbetBilgisi(uye, "0544 222 33 44", null, SIMDI)).toMatchObject({ kayit: null, kalanHak: TEKIL_GUNLUK_SINIR });
+    expect(() => elleGirdi(hazir, { aliciTuru: "bireysel", izinKaynagi: "musteri_yonlendirdi" })).toThrow(y.MUSTERI_YONLENDIRDI_BIREYSEL);
+
+    const sonuc = y.yonlendirmeGonder(uye, elleGirdi(hazir), SIMDI);
+    expect(sonuc.yeniKayit).toBe(true);
+    expect(kayitGetir(hazir.ctx, sonuc.leadId)).toMatchObject({
+      kaynak: "elle_sohbet",
+      kaynakAyrintisi: "Elle başlatılan sohbet",
+      yetkiliAdi: "Ahmet Bey",
+      telefonE164: "905442223344",
+    });
+    expect(whatsappKisisiGetir(hazir.ctx, sonuc.leadId)).toMatchObject({ izin: "var", izinKaynagi: "dogrudan_izin", izinKaydedenId: uye.userId });
+    expect(gk.notlariListele(hazir.ctx, hazir.sohbetId)).toEqual([]);
+  });
+
+  it("numara kayıtlıysa yeni kayıt açılmaz; RET ise hiçbir şey yazılmaz", () => {
+    const hazirP = kur("ElleRet");
+    return hazirP.then((hazir) => {
+      const [kisi] = kisileriEkle(hazir.ctx, [{ kaynak: "elle", yetkiliAdi: "Kayıtlı", ekTelefon: "0544 222 33 44", aliciTuru: "tacir_esnaf" }], "x");
+      const tekrar = y.yonlendirmeGonder(hazir.ctx, elleGirdi(hazir), SIMDI);
+      expect(tekrar).toMatchObject({ leadId: kisi.id, yeniKayit: false });
+      expect(kayitGetir(hazir.ctx, kisi.id)?.kaynak).toBe("elle");
+
+      retIsle(hazir.ctx, { leadId: kisi.id, adresler: [], kaynak: "kayit_ret", aciklama: "x" });
+      const once = say("kampanyalar", hazir.ctx);
+      expect(y.yonlendirmeOzeti(hazir.ctx, elleGirdi(hazir, { telefon: "0532 000 11 22" }), SIMDI).engel).toBeNull();
+      expect(y.yonlendirmeOzeti(hazir.ctx, elleGirdi(hazir), SIMDI).engel).toBe("Gönderilemez: İleti reddi.");
+      expect(() => y.yonlendirmeGonder(hazir.ctx, elleGirdi(hazir), SIMDI)).toThrow(y.YonlendirmeHatasi);
+      expect(say("kampanyalar", hazir.ctx)).toBe(once);
+      expect(whatsappKisisiGetir(hazir.ctx, kisi.id)?.izin).not.toBe("var");
+    });
+  });
+});
+
+describe("kayıt ayrıntısı (leadId)", () => {
+  const CEP = "0532 000 99 81";
+  const CEP_N = "905320009981";
+  async function google(ctx: TenantContext) {
+    const t = taramaOlustur(ctx, { merkezLat: 41, merkezLng: 29, yaricapM: 500, kategori: "emlak_ofisi" });
+    kayitlariEkle(ctx, t.id, [`mock_real_estate_agency_${++sayac}_1`]);
+    return taramaKayitlari(ctx, t.id)[0];
+  }
+
+  it("numarası boş Google kaydına numara yazılır; BSUID farklı olsa da mesaj numaraya gider", async () => {
+    const k = await kur("LeadBos");
+    const gkayit = await google(k.ctx);
+    db.$client.prepare("insert into whatsapp_kisileri (tenant_id, lead_id, izin, bsuid) values (?, ?, 'yok', ?)").run(k.ctx.tenantId, gkayit.id, "BSUID-FARKLI");
+    const sonuc = y.yonlendirmeGonder(
+      k.ctx,
+      girdi(k, { sohbetId: null, leadId: gkayit.id, telefon: CEP, izinKaynagi: "dogrudan_izin" }),
+      SIMDI,
+    );
+    expect(sonuc.leadId).toBe(gkayit.id);
+    expect(kayitGetir(k.ctx, gkayit.id)).toMatchObject({ ekTelefon: CEP, telefonE164: CEP_N });
+    expect(whatsappKisisiGetir(k.ctx, gkayit.id)?.bsuid).toBe("BSUID-FARKLI");
+    await tur();
+    expect(mockWhatsapp.gonderilenler.map((g) => g.alici)).toEqual([{ tur: "telefon", deger: CEP_N }]);
+  });
+
+  it("kayıtta başka numara varsa durur ve ezmez", async () => {
+    const k = await kur("LeadDolu");
+    const [kisi] = kisileriEkle(k.ctx, [{ kaynak: "elle", yetkiliAdi: "Dolu", ekTelefon: "0532 000 99 82", aliciTuru: "tacir_esnaf" }], "x");
+    const gonder = () => y.yonlendirmeGonder(k.ctx, girdi(k, { sohbetId: null, leadId: kisi.id, telefon: CEP, izinKaynagi: "dogrudan_izin" }), SIMDI);
+    expect(gonder).toThrow(y.KAYITTA_BASKA_NUMARA);
+    expect(() => y.yonlendirmeOzeti(k.ctx, girdi(k, { sohbetId: null, leadId: kisi.id, telefon: CEP, izinKaynagi: "dogrudan_izin" }), SIMDI)).toThrow(
+      y.KAYITTA_BASKA_NUMARA,
+    );
+    expect(kayitGetir(k.ctx, kisi.id)?.ekTelefon).toBe("0532 000 99 82");
+    expect(say("kampanyalar", k.ctx)).toBe(0);
+  });
+
+  it("engelli numarada gönderim yok; geri alınca numara yazılmaz", async () => {
+    const k = await kur("LeadEngel");
+    const gkayit = await google(k.ctx);
+    engelEkle(k.ctx, [{ tur: "telefon", ozet: adresOzeti(k.ctx.tenantId, "telefon", CEP_N) }], "abonelik");
+    const govde = girdi(k, { sohbetId: null, leadId: gkayit.id, telefon: CEP, izinKaynagi: "dogrudan_izin" });
+    expect(y.yonlendirmeOzeti(k.ctx, govde, SIMDI).engel).toMatch(/Engel listesinde/);
+    expect(kayitGetir(k.ctx, gkayit.id)?.ekTelefon).toBeNull();
+    expect(() => y.yonlendirmeGonder(k.ctx, govde, SIMDI)).toThrow(/Engel listesinde/);
+    expect(kayitGetir(k.ctx, gkayit.id)?.ekTelefon).toBeNull();
+    expect(say("kampanyalar", k.ctx)).toBe(0);
   });
 });
 

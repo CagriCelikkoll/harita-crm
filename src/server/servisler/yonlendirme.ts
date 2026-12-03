@@ -32,7 +32,9 @@ import { kampanyaAdayiGetir, tekilKampanyaSayisi } from "../repo/kampanyalar";
 import { kayitGetir, kisileriEkle, telefonlaKayitlar } from "../repo/kayitlar";
 import { sistemOlayiEkle } from "../repo/olaylar";
 import { whatsappIzniAyarla, whatsappKisisiGetir } from "../repo/whatsapp-kisileri";
-import { DegiskenEslemGirdisi, KampanyaHatasi, tekilKampanyaBaslat, tekilKampanyaDegerlendir, type KampanyaGirdisi } from "./kampanya";
+import { DegiskenEslemGirdisi, KAYITTA_BASKA_NUMARA, KampanyaHatasi, tekilKampanyaBaslat, tekilKampanyaDegerlendir, type KampanyaGirdisi } from "./kampanya";
+
+export { KAYITTA_BASKA_NUMARA };
 import { numaraOzetleri, sablonlar, type NumaraOzeti, type SablonDto } from "./whatsapp-api";
 
 export class YonlendirmeHatasi extends Error {
@@ -56,8 +58,13 @@ const telefonAlani = z
 
 export const YonlendirmeGirdisi = z
   .object({
-    /** Numaranın geçtiği (yönlendiren) sohbet. */
-    sohbetId: z.string().min(1).max(64),
+    /**
+     * Numaranın geçtiği (yönlendiren) sohbet. Yoksa "Yeni sohbet" / kayıt ayrıntısı: kayıt kaynağı
+     * "Elle başlatılan sohbet", yönlendiren sohbet aranmaz.
+     */
+    sohbetId: z.string().min(1).max(64).nullish(),
+    /** Kayıt ayrıntısından açıldıysa bu kayıt (numarası boş Google kaydı dahil); başka kaydın numarasına yazılmaz. */
+    leadId: z.string().min(1).max(64).nullish(),
     telefon: telefonAlani,
     ad: z
       .string()
@@ -101,10 +108,37 @@ function numaradakiKayit(ctx: TenantContext, normal: string) {
   return bulunan ? kayitGetir(ctx, bulunan.id) : null;
 }
 
+/**
+ * Gönderimin kaydı. Numara bir kayıttaysa o kayıt. Değilse ve leadId verilmişse, o kaydın numarası boşsa
+ * ya da bu numaraysa o kayıt (yeni kişi açılmaz). Başka birinin numarasıysa leadId yok sayılır.
+ */
+function hedefKayit(ctx: TenantContext, normal: string, leadId?: string | null) {
+  const numarada = numaradakiKayit(ctx, normal);
+  if (!leadId) return numarada;
+  const hedef = kayitGetir(ctx, leadId);
+  if (!hedef) throw new YonlendirmeHatasi("Kayıt bulunamadı.", 404);
+  if (numarada && numarada.id !== hedef.id) return numarada;
+  const tel = telefonNormallestir(hedef.ekTelefon);
+  if (!tel || tel === normal) return hedef;
+  return numarada;
+}
+
 function sohbetiAl(ctx: TenantContext, sohbetId: string) {
   const sohbet = sohbetGetir(ctx, sohbetId);
   if (!sohbet) throw new YonlendirmeHatasi("Sohbet bulunamadı.", 404);
   return sohbet;
+}
+
+function bilgiGovdesi(ctx: TenantContext, normal: string, varsayilanNumara: string, leadId: string | null, simdi: Date): YonlendirmeBilgisi {
+  const k = hedefKayit(ctx, normal, leadId);
+  return {
+    telefon: normal,
+    yerel: yerelTelefon(normal),
+    kayit: k ? { id: k.id, ad: kayitAdi(k), aliciTuru: k.aliciTuru } : null,
+    kalanHak: Math.max(0, TEKIL_GUNLUK_SINIR - tekilKampanyaSayisi(ctx, istanbulAni(gunAnahtari(simdi)))),
+    numaralar: numaraOzetleri(ctx).map((n) => ({ ...n, sablonlar: sablonlar(ctx, n.id).filter((s) => s.kullanilabilir) })),
+    varsayilanNumara,
+  };
 }
 
 /** Numara menüsü ve pencere için: numara kayıtlı mı, gönderen numaralar ve şablonlar. Hiçbir şey yazmaz. */
@@ -112,15 +146,16 @@ export function yonlendirmeBilgisi(ctx: TenantContext, sohbetId: string, telefon
   const sohbet = sohbetiAl(ctx, sohbetId);
   const normal = telefonNormallestir(telefonHam);
   if (!cepMi(normal)) throw new YonlendirmeHatasi("Türkiye cep telefonu numarası değil.", 400);
-  const k = numaradakiKayit(ctx, normal);
-  return {
-    telefon: normal,
-    yerel: yerelTelefon(normal),
-    kayit: k ? { id: k.id, ad: kayitAdi(k), aliciTuru: k.aliciTuru } : null,
-    kalanHak: Math.max(0, TEKIL_GUNLUK_SINIR - tekilKampanyaSayisi(ctx, istanbulAni(gunAnahtari(simdi)))),
-    numaralar: numaraOzetleri(ctx).map((n) => ({ ...n, sablonlar: sablonlar(ctx, n.id).filter((s) => s.kullanilabilir) })),
-    varsayilanNumara: sohbet.baglantiId,
-  };
+  return bilgiGovdesi(ctx, normal, sohbet.baglantiId, null, simdi);
+}
+
+/** Yeni sohbet / kayıt ayrıntısı: yönlendiren sohbet yok. leadId verilirse o kayıt (numarası boş olsa da) bağlanır. */
+export function yeniSohbetBilgisi(ctx: TenantContext, telefonHam: string, leadId: string | null = null, simdi = new Date()): YonlendirmeBilgisi {
+  const normal = telefonNormallestir(telefonHam);
+  if (!cepMi(normal)) throw new YonlendirmeHatasi("Türkiye cep telefonu numarası değil.", 400);
+  const numaralar = numaraOzetleri(ctx);
+  const varsayilan = numaralar.find((n) => n.numaraDogrulandi)?.id ?? "";
+  return bilgiGovdesi(ctx, normal, varsayilan, leadId, simdi);
 }
 
 export type YonlendirmeOzeti = {
@@ -148,11 +183,16 @@ class GeriAl extends Error {
 }
 
 function calistir(ctx: TenantContext, g: YonlendirmeGirdisi, simdi: Date, yaz: boolean): YonlendirmeOzeti | YonlendirmeSonucu {
-  const sohbet = sohbetiAl(ctx, g.sohbetId);
+  const sohbet = g.sohbetId ? sohbetiAl(ctx, g.sohbetId) : null;
   const normal = telefonNormallestir(g.telefon)!;
-  const yonlendiren = kayitGetir(ctx, sohbet.leadId);
-  const mevcut = numaradakiKayit(ctx, normal);
-  if (mevcut && mevcut.id === sohbet.leadId) {
+  const yonlendiren = sohbet ? kayitGetir(ctx, sohbet.leadId) : null;
+  const lead = g.leadId ? kayitGetir(ctx, g.leadId) : null;
+  if (g.leadId && !lead) throw new YonlendirmeHatasi("Kayıt bulunamadı.", 404);
+  const kayitTel = lead ? telefonNormallestir(lead.ekTelefon) : null;
+  if (lead && kayitTel && kayitTel !== normal) throw new YonlendirmeHatasi(KAYITTA_BASKA_NUMARA, 400);
+  const mevcut = lead ?? numaradakiKayit(ctx, normal);
+  const hedefTelefon = lead && !kayitTel ? { metin: g.telefon.trim(), normal } : null;
+  if (sohbet && mevcut && mevcut.id === sohbet.leadId) {
     throw new YonlendirmeHatasi("Bu numara sohbetteki kişinin kendi numarası; şablonu bu sohbetten gönderin.", 400);
   }
   // Kayıtlı kişide alıcı türü kayıttan gelir (pencereden değiştirilmez: İYS kuralı alıcı türüne bağlıdır).
@@ -164,7 +204,8 @@ function calistir(ctx: TenantContext, g: YonlendirmeGirdisi, simdi: Date, yaz: b
         .filter(Boolean)
         .join(", ") || "Adsız kişi"
     : "Silinmiş kişi";
-  const kaynakAyrintisi = `Yönlendirme — ${yonlendirenAdi}`;
+  const elle = !sohbet;
+  const kaynakAyrintisi = elle ? "Elle başlatılan sohbet" : `Yönlendirme — ${yonlendirenAdi}`;
   const kullaniciAdi = atanabilirUyeler(ctx).find((u) => u.id === ctx.userId)?.ad ?? "bilinmiyor";
   const yerel = yerelTelefon(normal);
 
@@ -174,7 +215,16 @@ function calistir(ctx: TenantContext, g: YonlendirmeGirdisi, simdi: Date, yaz: b
         mevcut?.id ??
         kisileriEkle(
           ctx,
-          [{ kaynak: "yonlendirme", yetkiliAdi: g.ad ?? null, ekTelefon: normal, aliciTuru, kaynakAyrintisi, yonlendirenSohbetId: sohbet.id }],
+          [
+            {
+              kaynak: elle ? "elle_sohbet" : "yonlendirme",
+              yetkiliAdi: g.ad ?? null,
+              ekTelefon: normal,
+              aliciTuru,
+              kaynakAyrintisi,
+              ...(sohbet ? { yonlendirenSohbetId: sohbet.id } : {}),
+            },
+          ],
           `${kaynakAyrintisi} (gelen kutusu; ekleyen: ${kullaniciAdi})`,
         )[0].id;
       // İzin: seçilen kaynak, tarih ve kaydeden (izin_kaydeden_id = ctx.userId). RET'li kişide whatsappIzniAyarla yazmaz;
@@ -190,7 +240,7 @@ function calistir(ctx: TenantContext, g: YonlendirmeGirdisi, simdi: Date, yaz: b
       const aday = kampanyaAdayiGetir(ctx, leadId)!;
       const kampanya: KampanyaGirdisi = {
         kanal: "whatsapp_api",
-        ad: `Yönlendirme — ${tarihYaz(simdi)}`,
+        ad: `${elle ? "Elle başlatılan sohbet" : "Yönlendirme"} — ${tarihYaz(simdi)}`,
         baglantiId: g.baglantiId,
         sablonId: g.sablonId,
         gorselId: g.gorselId,
@@ -199,7 +249,7 @@ function calistir(ctx: TenantContext, g: YonlendirmeGirdisi, simdi: Date, yaz: b
         testModu: false,
         planlananTarih: null,
       };
-      const kural = tekilKampanyaDegerlendir(ctx, kampanya, aday, simdi);
+      const kural = tekilKampanyaDegerlendir(ctx, kampanya, aday, simdi, hedefTelefon);
       const { hazir } = kural;
       const sinirDoldu = tekilKampanyaSayisi(ctx, istanbulAni(gunAnahtari(simdi))) >= TEKIL_GUNLUK_SINIR;
       const engel = sinirDoldu ? TEKIL_SINIR_DOLDU : kural.engel;
@@ -217,10 +267,17 @@ function calistir(ctx: TenantContext, g: YonlendirmeGirdisi, simdi: Date, yaz: b
       };
       if (!yaz || engel) throw new GeriAl(ozet);
 
-      const k = tekilKampanyaBaslat(ctx, kampanya, aday, simdi);
+      const k = tekilKampanyaBaslat(ctx, kampanya, aday, simdi, hedefTelefon);
       const yeniSohbet = sohbetBaslat(ctx, g.baglantiId, leadId, simdi);
-      notEkle(ctx, sohbet.id, `→ ${yerel} numarasına şablon gönderime alındı`, simdi);
-      if (mevcut) sistemOlayiEkle(ctx, leadId, "whatsapp_api", `${kaynakAyrintisi}: gelen kutusundan şablon gönderildi (${kullaniciAdi})`);
+      if (sohbet) notEkle(ctx, sohbet.id, `→ ${yerel} numarasına şablon gönderime alındı`, simdi);
+      if (mevcut) {
+        sistemOlayiEkle(
+          ctx,
+          leadId,
+          "whatsapp_api",
+          elle ? `${kaynakAyrintisi}: şablon gönderildi (${kullaniciAdi})` : `${kaynakAyrintisi}: gelen kutusundan şablon gönderildi (${kullaniciAdi})`,
+        );
+      }
       return { kampanyaId: k.id, sohbetId: yeniSohbet.id, leadId, yeniKayit: !mevcut };
     });
   } catch (hata) {

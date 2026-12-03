@@ -181,6 +181,22 @@ export function retIsle(
  * Kendi adreslerinden (e-posta, ek telefon) biri engel listesinde olan kayıtlar. Listede ve detayda "Engelli"
  * işareti için: engelli bir adresle içe aktarılan / eklenen kişi ret vermemiş görünse de ona gönderilmez.
  */
+/** Engel listesine bu kayıt adına yazılmış satırlar (ret akışı). Başka çalışma alanının kayıtları dönmez. */
+export function engelLeadIdleri(ctx: TenantContext, leadIdler: string[]): Set<string> {
+  const benzersiz = [...new Set(leadIdler)];
+  const sonuc = new Set<string>();
+  for (let i = 0; i < benzersiz.length; i += 500) {
+    for (const e of db
+      .selectDistinct({ leadId: engelListesi.leadId })
+      .from(engelListesi)
+      .where(and(eq(engelListesi.tenantId, ctx.tenantId), inArray(engelListesi.leadId, benzersiz.slice(i, i + 500))))
+      .all()) {
+      if (e.leadId) sonuc.add(e.leadId);
+    }
+  }
+  return sonuc;
+}
+
 export function engelliKayitlar(ctx: TenantContext, kayitlar: { id: string; eposta: string | null; ekTelefon: string | null }[]): Set<string> {
   const ozetleri = new Map(kayitlar.map((k) => [k.id, kayitAdresOzetleri(ctx.tenantId, k).map((a) => a.ozet)]));
   const engelli = engelliOzetler(ctx, [...ozetleri.values()].flat());

@@ -3,7 +3,8 @@
 import fs from "node:fs";
 import path from "node:path";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { gorusmeBosGoogleIdler, gorusmeOnaySonucMetni, gorusmePasifNedeni, gorusmeSatirSorunu, gorusmeSayfasi, bosGorusmeNedenleri } from "@/lib/gorusme-onay";
+import { bosGorusmeNedenleri, gorusmeBosGoogleIdler, gorusmeOnaySonucMetni, gorusmePasifNedeni, gorusmeSatirSorunu, gorusmeSayfasi } from "@/lib/gorusme-onay";
+import { gorusmeOturumNumarasi, gorusmeOturumYaz } from "@/lib/gorusme-oturum";
 import { GORUSME_ONAY_BEYANI, GORUSME_ONAY_SINIRI_METNI } from "@/lib/mesajlasma";
 import { PLACES_BIRIMLERI, telefonGetirTahmini } from "@/lib/places-birimleri";
 import { KayitKuraliHatasi, type TenantContext } from "@/server/repo/baglam";
@@ -93,6 +94,8 @@ describe("görüşme sonucu metni ve pasif satır", () => {
     expect(gorusmeSatirSorunu({ pasif: null, onay: true, telefon: "  " })).toBe("numara yok");
     expect(gorusmeSatirSorunu({ pasif: null, onay: true, telefon: "abc" })).toBe("numara geçersiz");
     expect(gorusmeSatirSorunu({ pasif: null, onay: false, telefon: "" })).toBeNull();
+    gorusmeOturumYaz("oturum-kaydi", "+90 532 000 11 22");
+    expect(gorusmeOturumNumarasi("oturum-kaydi")).toBe("+90 532 000 11 22");
     expect(gorusmePasifNedeni({ iletiIzni: "ret", whatsappIzni: "yok", engelli: false })).toBe("RET vermiş");
     expect(gorusmePasifNedeni({ iletiIzni: "bekliyor", whatsappIzni: "ret", engelli: false })).toBe("RET vermiş");
     expect(gorusmePasifNedeni({ iletiIzni: "bekliyor", whatsappIzni: "yok", engelli: true })).toBe("Engel listesinde");
@@ -323,6 +326,26 @@ describe("kota ve izolasyon", () => {
     expect(kayitlar.kayitGetir(ctx, bir.id)?.ekTelefon).toBeNull();
   });
 
+  it("RET ve engel listesindeki kayıt için Places çağrısı yapılmaz", async () => {
+    const { ctx } = kiraciOlustur(`GorusmePasif${++sayac}`);
+    kota(ctx, 10_000);
+    const retli = googleKaydi(ctx);
+    const engelli = googleKaydi(ctx);
+    const bos = googleKaydi(ctx);
+    db.$client.prepare("update leads set ileti_izni = 'ret' where id = ?").run(retli.id);
+    engelEkle(ctx, [{ tur: "telefon", ozet: adresOzeti(ctx.tenantId, "telefon", "905550000000") }], "sms_ret", engelli.id);
+    oturum.ctx = ctx;
+    const birim = PLACES_BIRIMLERI.placeDetailsEnterprise;
+    const y = await telefonRotasi.POST(post("/api/kayitlar/gorusme-onayi/telefon", { idler: [retli.id, engelli.id, bos.id] }));
+    expect(y.status).toBe(200);
+    expect(aylikPlacesBirimi(ctx)).toBe(birim);
+    const sonuclar = ((await y.json()) as { sonuclar: Record<string, { hata?: string; telefon?: string }> }).sonuclar;
+    expect(sonuclar[retli.id]).toMatchObject({ hata: "RET vermiş" });
+    expect(sonuclar[engelli.id]).toMatchObject({ hata: "Engel listesinde" });
+    expect(sonuclar[bos.id].telefon).toEqual(expect.any(String));
+    for (const k of [retli, engelli, bos]) expect(kayitlar.kayitGetir(ctx, k.id)?.ekTelefon).toBeNull();
+  });
+
   it("başka çalışma alanının kaydına numara yazılmaz ve numarası getirilmez", async () => {
     const { ctx: a } = kiraciOlustur(`GorusmeA${++sayac}`);
     const { ctx: b } = kiraciOlustur(`GorusmeB${++sayac}`);
@@ -369,6 +392,10 @@ describe("pencere metinleri", () => {
     expect(pencere).toContain("Sonraki");
     expect(pencere).toContain("border-tehlike-kenar");
     expect(pencere).toContain("gorusmeSayfasi");
+    expect(pencere).toContain("gorusmeOturumNumarasi");
+    expect(pencere).not.toMatch(/sessionStorage|localStorage/);
+    expect(fs.readFileSync(path.join(kok, "src/app/(app)/gelen-kutusu/gelen-kutusu.tsx"), "utf8")).toContain("Yeni sohbet");
+    expect(fs.readFileSync(path.join(kok, "src/app/(app)/kayitlar/detay-paneli.tsx"), "utf8")).toContain("Şablon gönder");
     expect(pencere).not.toMatch(/localStorage|sessionStorage/);
   });
 });

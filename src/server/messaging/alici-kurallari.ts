@@ -124,6 +124,7 @@ function whatsappApiDegerlendir(
     return { uygun: false, neden: "whatsapp_yok" };
   }
   if (wa.bsuid && engelli("wa_kimlik", wa.bsuid)) return { uygun: false, neden: "engel" };
+  // Kayıtlı cep, WhatsApp kimliğinden (BSUID) önce gelir. İkisi de varsa ve farklıysa mesaj numaraya gider.
   if (kayit.ekTelefon?.trim()) {
     const telefon = telefonNormallestir(kayit.ekTelefon);
     if (!cepMi(telefon)) return { uygun: false, neden: "cep_degil" };

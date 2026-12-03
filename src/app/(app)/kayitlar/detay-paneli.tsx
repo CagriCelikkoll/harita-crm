@@ -12,6 +12,7 @@
 //   liste de yeniden çekilmez (maliyet).
 import { DonerGosterge } from "@/components/arayuz/doner-gosterge";
 import { useCallback, useEffect, useState } from "react";
+import dynamic from "next/dynamic";
 import Link from "next/link";
 import { bildir, SonucMesaji } from "@/components/bildirim";
 import { DurumRozeti, IZIN_TONU } from "@/components/arayuz/rozet";
@@ -48,6 +49,8 @@ import type { CanliSonuc } from "@/server/servisler/canli-bilgi";
 import type { KayitDto, OlayDto, WhatsappKisiDto } from "@/server/servisler/kayit-dto";
 import type { KayitWhatsapp } from "@/server/servisler/whatsapp";
 import { satirAdi } from "./kayit-tablosu";
+
+const KayitSablonGonder = dynamic(() => import("../gelen-kutusu/yeni-sohbet").then((m) => m.KayitSablonGonder), { ssr: false });
 
 
 type DetayVerisi = {
@@ -96,6 +99,7 @@ export function DetayPaneli(props: {
   const [bulunamadi, setBulunamadi] = useState(false);
   const [mesaj, setMesaj] = useState<Mesaj>(null);
   const [mesgul, setMesgul] = useState(false);
+  const [sablonAcik, setSablonAcik] = useState(false);
   const [sekme, setSekme] = useState<PanelSekmesi>("genel");
 
   // Açılış: kullanıcı verisi + (bellekte yoksa) canlı Places detayı (tek Enterprise çağrısı, istisnalar sunucuda).
@@ -299,6 +303,17 @@ export function DetayPaneli(props: {
             E-posta
           </button>
         </div>
+        <button type="button" className="dugme w-full" onClick={() => setSablonAcik(true)}>
+          Şablon gönder
+        </button>
+        {sablonAcik && (
+          <KayitSablonGonder
+            leadId={kayit.id}
+            telefon={telefon ?? ""}
+            ad={kayit.yetkiliAdi?.trim() || kayit.isletmeAdi?.trim() || ""}
+            onKapat={() => setSablonAcik(false)}
+          />
+        )}
         <WhatsappButonu key={`wa-${kayit.iletiIzni}-${kayit.aliciTuru}-${kayit.ekTelefon ?? ""}`} id={kayit.id} onGonderildi={yenile} />
         <MesajGoster mesaj={mesaj} alan="iletisim" />
       </div>

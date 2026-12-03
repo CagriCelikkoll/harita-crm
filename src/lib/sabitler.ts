@@ -35,7 +35,7 @@ export const OLAY_TURLERI = [
  */
 // yonlendirme: gelen kutusunda bir müşterinin yönlendirdiği numaraya "Şablon gönder" ile açılan kayıt (kaynak_ayrintisi:
 // "Yönlendirme — <yönlendiren>", yonlendiren_sohbet_id: yönlendiren sohbet).
-export const KAYIT_KAYNAKLARI = ["google", "ice_aktarma", "elle", "meta_reklam", "whatsapp_gelen", "yonlendirme"] as const;
+export const KAYIT_KAYNAKLARI = ["google", "ice_aktarma", "elle", "elle_sohbet", "meta_reklam", "whatsapp_gelen", "yonlendirme"] as const;
 export const MERKEZ_KAYNAKLARI = ["harita", "adres"] as const;
 /**
  * Tarama sonucunun incelenmesi: yeni Google kayıtları "incelenmedi" gelir; kullanıcı "İlgilen" / "İlgilenme" der.
@@ -96,6 +96,7 @@ export const KAYIT_KAYNAK_ADLARI: Record<KayitKaynagi, string> = {
   google: "Google tarama",
   ice_aktarma: "İçe aktarma",
   elle: "Elle eklendi",
+  elle_sohbet: "Elle başlatılan sohbet",
   meta_reklam: "Reklamdan yazdı",
   whatsapp_gelen: "WhatsApp'tan yazdı",
   yonlendirme: "Yönlendirme",

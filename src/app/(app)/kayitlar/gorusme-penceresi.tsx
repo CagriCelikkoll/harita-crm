@@ -19,6 +19,7 @@ import {
   type GorusmeAtlamaNedeni,
   type GorusmeOnaySonucu,
 } from "@/lib/gorusme-onay";
+import { gorusmeOturumNumarasi, gorusmeOturumYaz } from "@/lib/gorusme-oturum";
 import { GORUSME_ONAY_BEYANI } from "@/lib/mesajlasma";
 import { PLACES_BIRIMLERI, telefonGetirTahmini } from "@/lib/places-birimleri";
 import { satirAdi, type TabloSatiri } from "./kayit-tablosu";
@@ -47,7 +48,9 @@ export function GorusmePenceresi(props: {
   kotaKalan: number;
   onTamam: (metin: string) => void;
 }) {
-  const [telefon, setTelefon] = useState<Record<string, string>>(() => Object.fromEntries(props.kayitlar.map((k) => [k.id, k.ekTelefon ?? ""])));
+  const [telefon, setTelefon] = useState<Record<string, string>>(() =>
+    Object.fromEntries(props.kayitlar.map((k) => [k.id, gorusmeOturumNumarasi(k.id) ?? k.ekTelefon ?? ""])),
+  );
   const [onay, setOnay] = useState<Record<string, boolean>>({});
   const [not, setNot] = useState<Record<string, string>>({});
   const [sunucuNeden, setSunucuNeden] = useState<Record<string, GorusmeAtlamaNedeni>>({});
@@ -79,7 +82,10 @@ export function GorusmePenceresi(props: {
     setTelefon((o) => {
       const n = { ...o };
       for (const [id, s] of Object.entries(veri.sonuclar)) {
-        if ("telefon" in s && s.telefon) n[id] = s.telefon;
+        if ("telefon" in s && s.telefon) {
+          n[id] = s.telefon;
+          gorusmeOturumYaz(id, s.telefon);
+        }
       }
       return n;
     });
@@ -114,7 +120,7 @@ export function GorusmePenceresi(props: {
       props.kayitlar.map((k) => ({
         id: k.id,
         kaynak: k.kaynak,
-        telefon: k.ekTelefon ?? "",
+        telefon: gorusmeOturumNumarasi(k.id) ?? k.ekTelefon ?? "",
         pasif: Boolean(gorusmePasifNedeni(k)),
       })),
     );

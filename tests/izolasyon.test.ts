@@ -260,6 +260,10 @@ const kayitTestleri: Record<keyof typeof kayitlar, () => void> = {
     expect(kayitlar.placeIdLeadleri(A, [B_PLACE]).map((k) => k.id)).not.toContain(bKayit.id);
     expect(kayitlar.placeIdLeadleri(B, [B_PLACE]).map((k) => k.id)).toEqual([bKayit.id]);
   },
+  leadTelefonunuKaydet: () => {
+    expect(kayitlar.leadTelefonunuKaydet(A, bKayit.id, "0532 111 22 33")).toBe(false);
+    expect(kayitlar.kayitGetir(B, bKayit.id)?.ekTelefon).toBe(bKayit.ekTelefon);
+  },
   kayitGuncelle: () => {
     const olaySayisi = olaylar.olaylariListele(B, bKayit.id).length;
     expect(kayitlar.kayitGuncelle(A, bKayit.id, { durum: "kazanildi", notlar: "ele geçirildi" })).toBeNull();
@@ -569,6 +573,9 @@ const engelTestleri: Record<keyof typeof engelListesi, () => void> = {
     engelListesi.retliKayitAdresleriniEngelle(db, A, bKayit.id);
     expect(engelListesi.engelSayisi(A)).toBe(0);
     expect(engelListesi.engelSayisi(B)).toBe(once);
+  },
+  engelLeadIdleri: () => {
+    expect(engelListesi.engelLeadIdleri(A, [bKayit.id]).size).toBe(0);
   },
   engelliKayitlar: () => {
     // B'nin engel listesi A'nın kayıtlarını etkilemez (özetler kiracıya özgü).

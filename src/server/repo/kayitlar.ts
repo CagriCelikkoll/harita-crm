@@ -462,6 +462,20 @@ export function disaAktarilacakKayitlar(ctx: TenantContext, f: Omit<KayitFiltres
   return db.select().from(leads).where(filtreKosulu(ctx, f)).orderBy(desc(leads.guncellemeTarihi)).all();
 }
 
+/**
+ * Tekil şablon gönderiminde (leadId) boş kayda girilen cep. Yalnızca bu kiracı. Çağıran transaction'ın içindedir:
+ * işlem geri alınırsa numara da geri alınır. Dolu numarayı ezmez (çağıran karşılaştırır).
+ */
+export function leadTelefonunuKaydet(ctx: TenantContext, id: string, ekTelefon: string): boolean {
+  const yazilan = db
+    .update(leads)
+    .set({ ekTelefon: ekTelefon.trim(), telefonE164: telefonNormallestir(ekTelefon), guncellemeTarihi: new Date() })
+    .where(and(eq(leads.id, id), eq(leads.tenantId, ctx.tenantId)))
+    .returning({ id: leads.id })
+    .get();
+  return Boolean(yazilan);
+}
+
 /** Verilen id'lerden yalnızca bu kiracıya ait olanları döndürür. */
 export function kayitlariGetir(ctx: TenantContext, idler: string[]): Kayit[] {
   if (!idler.length) return [];

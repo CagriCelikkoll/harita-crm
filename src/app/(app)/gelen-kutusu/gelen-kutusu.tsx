@@ -16,6 +16,7 @@ import { DonerGosterge } from "@/components/arayuz/doner-gosterge";
 import { EmojiSecici } from "@/components/arayuz/emoji-secici";
 import { Dugme, YAZMA_ARAC_SINIFI, YazmaAracEtiketi } from "@/components/arayuz/dugme";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import dynamic from "next/dynamic";
 import Link from "next/link";
 import { bildir } from "@/components/bildirim";
 import { Diyalog } from "@/components/arayuz/diyalog";
@@ -65,6 +66,8 @@ import type { Degisiklikler, GonderimSonucu, SohbetAyrintisi, SohbetListesi } fr
 import { EkDugmesi, ekGonder, EkSeridi, panoDosyalari, useEkler } from "./ekler";
 import { HazirCevapSecici } from "./hazir-cevap-secici";
 import { NumaraliMetin } from "./yonlendirme";
+
+const YeniSohbetPenceresi = dynamic(() => import("./yeni-sohbet").then((m) => m.YeniSohbetPenceresi), { ssr: false });
 
 type Filtre = GelenKutusuFiltresi;
 
@@ -268,6 +271,7 @@ export function GelenKutusu(props: {
   const secili = ayrinti && ayrinti.sohbet.id === seciliId ? ayrinti : null;
 
   // Çoklu seçim ("Seç" → satırlar onay kutulu; "Seçilenleri kapat").
+  const [yeniSohbet, setYeniSohbet] = useState(false);
   const [secimModu, setSecimModu] = useState(false);
   const [secilenler, setSecilenler] = useState<string[]>([]);
   const [kapatiliyor, setKapatiliyor] = useState(false);
@@ -292,6 +296,11 @@ export function GelenKutusu(props: {
     // bağlantı) göre genişler ve sayfa yatayda taşar.
     <div className="grid min-h-[70dvh] grid-cols-[minmax(0,1fr)] gap-4 lg:grid-cols-[300px_minmax(0,1fr)] 2xl:grid-cols-[340px_minmax(0,1fr)]">
       <section aria-label="Sohbetler" className={`${seciliId ? "hidden lg:flex" : "flex"} kart min-w-0 flex-col gap-3 !p-0`}>
+        <div className="border-b border-cizgi px-3 pt-3 pb-2">
+          <Dugme tur="ana" className="w-full" onClick={() => setYeniSohbet(true)}>
+            Yeni sohbet
+          </Dugme>
+        </div>
         <ListeSuzgeci liste={liste} filtre={filtre} setFiltre={setFiltre} />
         <SecimCubugu
           secimModu={secimModu}
@@ -310,6 +319,16 @@ export function GelenKutusu(props: {
           onSec={sohbetAc}
           secim={secimModu ? { idler: secilenler, degistir: (id) => setSecilenler((x) => (x.includes(id) ? x.filter((i) => i !== id) : [...x, id])) } : null}
         />
+        {yeniSohbet && (
+          <YeniSohbetPenceresi
+            onKapat={() => setYeniSohbet(false)}
+            onSohbetAc={(id) => {
+              setYeniSohbet(false);
+              void listeYukle(filtreRef.current);
+              sohbetAc(id);
+            }}
+          />
+        )}
       </section>
 
       <section aria-label="Sohbet" className={`${seciliId ? "flex" : "hidden lg:flex"} min-w-0 flex-col`}>

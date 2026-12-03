@@ -45,7 +45,9 @@ import { sablonDoldur, smsAltbilgisi } from "@/lib/sablon";
 import { smsUzunlugu } from "@/lib/sms-uzunluk";
 import { gunAnahtari } from "@/lib/zaman";
 import { cagriBirimi } from "../places/istemci";
+import { telefonNormallestir } from "@/lib/adres-normal";
 import { yoneticiOlmali, type TenantContext } from "../repo/baglam";
+import { leadTelefonunuKaydet } from "../repo/kayitlar";
 import { kotaDurumu } from "../repo/kullanim";
 import { sayacDegeri } from "../repo/gonderim-sayaci";
 import { iletiAyarlariGetir } from "../repo/ileti-ayarlari";
@@ -401,11 +403,30 @@ export function kampanyaBaslat(ctx: TenantContext, g: KampanyaGirdisi, simdi = n
  * Tek alıcılı WhatsApp kampanyası (gelen kutusu "Şablon gönder"): toplu kampanyanın bütün kuralları aynen uygulanır
  * (RET, engel listesi, WhatsApp izni ve İYS, "Numarada WhatsApp yok", test modu, şablon WABA eşleşmesi, numara durumu,
  * ticari ileti ayarları). Ayrıca alıcı bugün gönderilemiyorsa (günlük sınır ya da Meta limitinin bu uygulamaya ayrılan
- * payı dolu) kampanya ertesi güne bırakılmaz: engel döner. Yazmaz; engel null ise tekilKampanyaBaslat başlatır.
+ * payı dolu) kampanya ertesi güne bırakılmaz: engel döner. Engel null ise tekilKampanyaBaslat başlatır.
+ * `hedefTelefon` (kayıt ayrıntısı): boş kayda bu cep, değerlendirmeden önce yazılır (çağıranın transaction'ı geri
+ * alınırsa numara da geri alınır). Kayıtta farklı numara varsa yazılmaz, engel döner. Dolu numara BSUID'den önce kullanılır.
  */
-export function tekilKampanyaDegerlendir(ctx: TenantContext, g: KampanyaGirdisi, aday: KampanyaAdayi, simdi = new Date()) {
+export const KAYITTA_BASKA_NUMARA = "Bu kayıtta başka bir numara kayıtlı";
+
+export function tekilKampanyaDegerlendir(
+  ctx: TenantContext,
+  g: KampanyaGirdisi,
+  aday: KampanyaAdayi,
+  simdi = new Date(),
+  hedefTelefon?: { metin: string; normal: string } | null,
+) {
   const tekilGirdi: KampanyaGirdisi = { ...g, kanal: "whatsapp_api", testModu: false, planlananTarih: null, filtre: {} };
-  const hazir = hazirla(ctx, tekilGirdi, simdi, aday);
+  let hedef = aday;
+  if (hedefTelefon) {
+    const varOlan = telefonNormallestir(aday.ekTelefon);
+    if (varOlan && varOlan !== hedefTelefon.normal) throw new KampanyaHatasi(KAYITTA_BASKA_NUMARA);
+    if (!varOlan) {
+      leadTelefonunuKaydet(ctx, aday.id, hedefTelefon.metin);
+      hedef = { ...aday, ekTelefon: hedefTelefon.metin.trim(), telefonE164: hedefTelefon.normal };
+    }
+  }
+  const hazir = hazirla(ctx, tekilGirdi, simdi, hedef);
   const karar = hazir.kararlar[0]?.karar;
   // Kalite kuralı toplu kampanyadadır (kaliteKuraliGecerli). Tekil yönlendirmede kalite engeli yok; hesap kilidi durur.
   let engel = baslatmaEngeli(hazir.ozet, !kaliteKuraliGecerli(true));
@@ -421,8 +442,14 @@ export function tekilKampanyaDegerlendir(ctx: TenantContext, g: KampanyaGirdisi,
 }
 
 /** Üyeler de başlatabilir (toplu WhatsApp kampanyası yalnızca yönetici); kullanıcı başı günlük sınır çağıranda (yonlendirme.ts). */
-export function tekilKampanyaBaslat(ctx: TenantContext, g: KampanyaGirdisi, aday: KampanyaAdayi, simdi = new Date()): Kampanya {
-  const { hazir, girdi, engel } = tekilKampanyaDegerlendir(ctx, g, aday, simdi);
+export function tekilKampanyaBaslat(
+  ctx: TenantContext,
+  g: KampanyaGirdisi,
+  aday: KampanyaAdayi,
+  simdi = new Date(),
+  hedefTelefon?: { metin: string; normal: string } | null,
+): Kampanya {
+  const { hazir, girdi, engel } = tekilKampanyaDegerlendir(ctx, g, aday, simdi, hedefTelefon);
   if (engel) throw new KampanyaHatasi(engel);
   return kampanyaYaz(ctx, girdi, hazir, simdi, true);
 }
