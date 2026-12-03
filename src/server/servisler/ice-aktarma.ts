@@ -8,6 +8,7 @@ import { epostaNormallestir, telefonNormallestir } from "@/lib/adres-normal";
 import {
   basligiSadelestir,
   eslemOner,
+  guncellemeModu,
   ICE_AKTARMA_ALANLARI,
   ICE_AKTARMA_AZAMI_BAYT,
   ICE_AKTARMA_AZAMI_MB,
@@ -21,6 +22,7 @@ import {
   type SatirSorunu,
   type SutunEslemi,
 } from "@/lib/ice-aktarma";
+import { alanMetni, GUNCELLEME_ALAN_ADLARI, iceAktarmaFarki, type AlanAnlik } from "@/lib/kayit-birlestirme";
 import { RET_ONAYI_GEREKLI, type AliciTuru, type WhatsappIzinKaynagi } from "@/lib/mesajlasma";
 import { adresOzeti } from "../messaging/adres";
 import type { TenantContext } from "../repo/baglam";
@@ -32,7 +34,7 @@ import {
   type IceAktarmaPlani,
   type IzinBilgisi,
 } from "../repo/ice-aktarmalar";
-import { telefonlaKayitlar, type YeniKisi } from "../repo/kayitlar";
+import { telefonlaKayitAyrintilari, type YeniKisi } from "../repo/kayitlar";
 import { zipDenetle } from "../zip-denetimi";
 import { GOOGLE_ESLEMI, googleBicimi, googleEtiketiSadelestir, googleOnIsle } from "./google-kisiler";
 
@@ -349,6 +351,12 @@ export type IceAktarmaRaporu = {
   bicim: IceAktarmaBicimi;
   /** Google biçiminde dosya içinde telefona göre birleşen satır. */
   birlesen: number;
+  /** Güncellenecek mevcut kayıt (alan ya da izin gerçekten değişecek). */
+  guncellenecek: number;
+  /** Telefonu kayıtlı olup güncellenmeyecek satır (atla, ya da değişen alan yok). */
+  atlanan: number;
+  /** İlk 20 güncellemenin önce → sonra özeti. */
+  ornekGuncellemeler: { satir: number; ad: string; degisiklikler: { alan: string; once: string; sonra: string }[] }[];
 };
 
 function eslemDogrula(eslem: SutunEslemi, genislik: number, s: IceAktarmaSecenekleri) {
@@ -398,9 +406,10 @@ function planla(ctx: TenantContext, id: string, eslem: SutunEslemi, s: IceAktarm
     gecerliler.push(sonuc);
   });
 
-  const mevcut = new Map<string, string>();
-  for (const k of telefonlaKayitlar(ctx, gecerliler.flatMap((g) => (g.telefon ? [g.telefon] : [])))) {
-    if (!mevcut.has(k.telefonE164)) mevcut.set(k.telefonE164, k.id);
+  const ayrinti = telefonlaKayitAyrintilari(ctx, gecerliler.flatMap((g) => (g.telefon ? [g.telefon] : [])));
+  const mevcut = new Map<string, (typeof ayrinti)[number]>();
+  for (const k of ayrinti) {
+    if (!mevcut.has(k.telefonE164)) mevcut.set(k.telefonE164, k);
   }
   const ozetler = (g: GecerliSatir) => [
     ...(g.telefon ? [adresOzeti(ctx.tenantId, "telefon", g.telefon)] : []),
@@ -412,11 +421,14 @@ function planla(ctx: TenantContext, id: string, eslem: SutunEslemi, s: IceAktarm
     eslem,
     yeniler: [],
     doldurmalar: [],
-    sayilar: { hatali: sorunlar.length, cakisan: 0, engelli: 0 },
+    sayilar: { hatali: sorunlar.length, cakisan: 0, engelli: 0, atlanan: 0 },
     beyanOnaylandi: false,
   };
   const retler: { satirIndeksi: number; leadId: string | null }[] = [];
+  const ornekGuncellemeler: IceAktarmaRaporu["ornekGuncellemeler"] = [];
   let izinli = 0;
+  let guncellenecek = 0;
+  const mod = guncellemeModu(s.cakisma);
   for (const g of gecerliler) {
     if (ozetler(g).some((o) => engelli.has(o))) {
       plan.sayilar.engelli++;
@@ -428,17 +440,40 @@ function planla(ctx: TenantContext, id: string, eslem: SutunEslemi, s: IceAktarm
     }
     if (g.uyari) uyarilar.push({ satir: g.satir, neden: g.uyari });
     if (g.izinBilgisi) izinli++;
-    const mevcutId = g.telefon ? mevcut.get(g.telefon) : undefined;
-    if (mevcutId) {
+    const kayit = g.telefon ? mevcut.get(g.telefon) : undefined;
+    if (kayit) {
       plan.sayilar.cakisan++;
-      if (g.izin === "ret") retler.push({ satirIndeksi: -1, leadId: mevcutId });
-      if (s.cakisma === "bos_doldur") {
-        plan.doldurmalar.push({
-          leadId: mevcutId,
-          alanlar: { isletmeAdi: g.kisi.isletmeAdi, yetkiliAdi: g.kisi.yetkiliAdi, eposta: g.kisi.eposta },
-          izin: g.izinBilgisi,
-        });
+      if (g.izin === "ret") retler.push({ satirIndeksi: -1, leadId: kayit.id });
+      const gelen: AlanAnlik = {
+        isletmeAdi: g.kisi.isletmeAdi ?? null,
+        yetkiliAdi: g.kisi.yetkiliAdi ?? null,
+        eposta: g.kisi.eposta ?? null,
+        notlar: g.kisi.notlar ?? null,
+        etiketler: g.kisi.etiketler ?? [],
+      };
+      plan.doldurmalar.push({ leadId: kayit.id, mod, gelen, izin: g.izinBilgisi });
+      if (!mod) {
+        plan.sayilar.atlanan++;
+        continue;
       }
+      const fark = iceAktarmaFarki(kayit, gelen, mod);
+      const izinYazilacak = Boolean(g.izinBilgisi) && kayit.izin === "yok";
+      const degisiklikler = Object.entries(fark.yazilan).map(([alan, deger]) => ({
+        alan: GUNCELLEME_ALAN_ADLARI[alan as keyof typeof GUNCELLEME_ALAN_ADLARI] ?? alan,
+        once: alanMetni(alan, fark.onceki[alan as keyof AlanAnlik]),
+        sonra: alanMetni(alan, deger),
+      }));
+      if (izinYazilacak) degisiklikler.push({ alan: "WhatsApp izni", once: "yok", sonra: "var" });
+      if (degisiklikler.length) {
+        guncellenecek++;
+        if (ornekGuncellemeler.length < 20) {
+          ornekGuncellemeler.push({
+            satir: g.satir,
+            ad: kayit.isletmeAdi?.trim() || kayit.yetkiliAdi?.trim() || "Adsız kayıt",
+            degisiklikler,
+          });
+        }
+      } else plan.sayilar.atlanan++;
       continue;
     }
     if (g.izin === "ret") retler.push({ satirIndeksi: plan.yeniler.length, leadId: null });
@@ -459,6 +494,9 @@ function planla(ctx: TenantContext, id: string, eslem: SutunEslemi, s: IceAktarm
     beyanGerekli: izinli > 0,
     bicim: oturum.bicim,
     birlesen: oturum.birlesen,
+    guncellenecek,
+    atlanan: plan.sayilar.atlanan,
+    ornekGuncellemeler,
   };
   return { plan, rapor, retler, sorunlar, uyarilar, oturum };
 }
@@ -492,7 +530,12 @@ export function iceAktarmaTamamla(
     const leadId = r.leadId ?? sonuc.eklenen[r.satirIndeksi];
     if (leadId) retIsle(ctx, { leadId, adresler: [], kaynak: "kayit_ret", aciklama: "İçe aktarılan listede ret işaretli" });
   }
-  return { ...rapor, eklenen: sonuc.eklenen.length, guncellenen: sonuc.guncellenen.length };
+  return {
+    ...rapor,
+    eklenen: sonuc.eklenen.length,
+    guncellenen: sonuc.guncellenen.length,
+    atlanan: Math.max(0, rapor.cakisan - sonuc.guncellenen.length),
+  };
 }
 
 /**

@@ -26,7 +26,8 @@ export const HARIC_NEDENLERI = [
 ] as const;
 /** wa_kimlik: WhatsApp işletmeye özel kullanıcı kimliği (BSUID); telefonu bilinmeyen WhatsApp kişisi için. */
 export const ENGEL_TURLERI = ["eposta", "telefon", "wa_kimlik"] as const;
-export const ENGEL_KAYNAKLARI = ["abonelik", "kayit_ret", "sms_ret", "iys_ret", "whatsapp_ret"] as const;
+// kayit_silme (0037): kalıcı silinen RET / engelli kaydın ya da "numara engelde kalsın" seçilen kişinin adresi (kimliksiz).
+export const ENGEL_KAYNAKLARI = ["abonelik", "kayit_ret", "sms_ret", "iys_ret", "whatsapp_ret", "kayit_silme"] as const;
 
 /** Kanal bazlı WhatsApp (Cloud API) izni. Genel ileti izninden (ileti_izni) ayrıdır; ikisinden biri 'ret' ise gönderilmez. */
 export const WHATSAPP_IZINLERI = ["yok", "var", "ret"] as const;

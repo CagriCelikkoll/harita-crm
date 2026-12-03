@@ -6,6 +6,15 @@ import { DENETIM_IYS_KONTROLU } from "./mesajlasma";
 /** Toplu kayıt işleminin denetim olayı (repo/kayitlar.ts kayitlariTopluGuncelle yazar). */
 export const DENETIM_TOPLU_KAYIT = "toplu_kayit_islemi";
 
+/** Mükerrer kayıt birleştirme (repo/mukerrer.ts). */
+export const DENETIM_MUKERRER_BIRLESTIRME = "mukerrer_birlestirme";
+
+/** Kayıt çöp kutusu, geri yükleme, kalıcı silme ve içe aktarma geri alma. */
+export const DENETIM_KAYIT_COP = "kayit_cop";
+export const DENETIM_KAYIT_GERI_YUKLEME = "kayit_geri_yukleme";
+export const DENETIM_KAYIT_KALICI_SILME = "kayit_kalici_silme";
+export const DENETIM_ICE_AKTARMA_GERI_AL = "ice_aktarma_geri_al";
+
 /** Gelen kutusunda sohbetin (yalnızca Harita CRM'den) silinmesi (repo/gelen-kutusu.ts sohbetSil yazar). */
 export const DENETIM_SOHBET_SILME = "sohbet_silme";
 

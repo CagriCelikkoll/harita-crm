@@ -247,6 +247,7 @@ export function KayitlarEkrani(props: {
               onKapat={() => sec(null)}
               onKayitDegisti={kayitDegisti}
               onSilindi={silindi}
+              yonetici={props.yonetici}
             />
           </div>
         )}

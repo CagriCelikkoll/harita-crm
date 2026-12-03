@@ -48,6 +48,7 @@ import {
 import type { CanliSonuc } from "@/server/servisler/canli-bilgi";
 import type { KayitDto, OlayDto, WhatsappKisiDto } from "@/server/servisler/kayit-dto";
 import type { KayitWhatsapp } from "@/server/servisler/whatsapp";
+import { KisiSilme } from "./kisi-silme";
 import { satirAdi } from "./kayit-tablosu";
 
 const KayitSablonGonder = dynamic(() => import("../gelen-kutusu/yeni-sohbet").then((m) => m.KayitSablonGonder), { ssr: false });
@@ -89,6 +90,8 @@ export function DetayPaneli(props: {
   /** Liste satırını sayfa yenilemeden günceller (izin rozeti, engelli işareti, son işlem tarihi). */
   onKayitDegisti: (k: KayitDto, ek: { whatsappIzni: WhatsappKisiDto["izin"]; engelli: boolean }) => void;
   onSilindi: (id: string) => void;
+  /** "Kişinin tüm verisini sil" (KVKK) yalnızca yöneticiye. */
+  yonetici?: boolean;
 }) {
   const { id, onKayitDegisti } = props;
   const [veri, setVeri] = useState<Omit<DetayVerisi, "canli" | "canliAtlandi"> | null>(null);
@@ -539,22 +542,7 @@ export function DetayPaneli(props: {
           </div>
 
           <div className="border-t border-cizgi pt-4">
-          <button
-            type="button"
-            className="dugme-tehlike"
-            disabled={mesgul}
-            onClick={async () => {
-              if (!confirm("Bu kayıt ve tüm etkinlik geçmişi kalıcı olarak silinsin mi?")) return;
-              setMesgul(true);
-              const s = await apiIstek(`/api/kayitlar/${id}`, { method: "DELETE" });
-              setMesgul(false);
-              if (s.ok || s.durum === 404) props.onSilindi(id);
-              else setMesaj({ tur: "hata", metin: s.hata, alan: "sil" });
-            }}
-          >
-            Kaydı sil
-          </button>
-          <MesajGoster mesaj={mesaj} alan="sil" />
+          <KisiSilme id={id} yonetici={Boolean(props.yonetici)} onSilindi={props.onSilindi} />
           </div>
         </div>
       )}

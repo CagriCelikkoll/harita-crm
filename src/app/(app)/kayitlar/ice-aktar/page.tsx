@@ -3,12 +3,15 @@ import Link from "next/link";
 import { SayfaBasligi } from "@/components/sayfa-basligi";
 import { ICE_AKTARMA_AZAMI_SATIR } from "@/lib/ice-aktarma";
 import { sayfaBaglami } from "@/server/oturum";
+import { iceAktarmaGecmisi } from "@/server/repo/ice-aktarmalar";
+import { IceAktarmaGecmisi } from "./gecmis";
 import { IceAktarmaSihirbazi } from "./sihirbaz";
 
 export const metadata: Metadata = { title: "Kişileri içe aktar" };
 
 export default async function IceAktarSayfasi() {
-  await sayfaBaglami();
+  const { ctx } = await sayfaBaglami();
+  const gecmis = iceAktarmaGecmisi(ctx);
   return (
     <>
       <SayfaBasligi
@@ -19,7 +22,10 @@ export default async function IceAktarSayfasi() {
           Kayıtlara dön
         </Link>
       </SayfaBasligi>
-      <IceAktarmaSihirbazi />
+      <div className="space-y-6">
+        <IceAktarmaSihirbazi />
+        <IceAktarmaGecmisi satirlar={gecmis} yonetici={ctx.rol === "yonetici"} />
+      </div>
     </>
   );
 }

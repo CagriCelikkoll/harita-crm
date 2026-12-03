@@ -118,6 +118,16 @@ export default async function KayitlarSayfasi({ searchParams }: PageProps<"/kayi
             Toplu işlem geçmişi
           </Link>
         )}
+        {ctx.rol === "yonetici" && (
+          <>
+            <Link href="/kayitlar/mukerrer" className="dugme">
+              Mükerrerleri bul
+            </Link>
+            <Link href="/kayitlar/cop-kutusu" className="dugme">
+              Çöp kutusu
+            </Link>
+          </>
+        )}
         <Link href="/kayitlar/ice-aktar" className="dugme">
           İçe aktar
         </Link>

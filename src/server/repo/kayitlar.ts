@@ -1,5 +1,5 @@
 import { and, count, desc, eq, inArray, isNotNull, isNull, ne, or, sql, type SQL } from "drizzle-orm";
-import { DENETIM_TOPLU_KAYIT } from "@/lib/denetim";
+import { DENETIM_KAYIT_COP, DENETIM_TOPLU_KAYIT } from "@/lib/denetim";
 import {
   ILETI_IZNI_ADLARI,
   KAYIT_DURUM_ADLARI,
@@ -82,8 +82,11 @@ export type KayitFiltresi = {
   boyut?: KayitSayfaBoyutu;
 };
 
+/** Çöp kutusuna taşınmamış kayıt. Listeler, dışa aktarma ve toplu işlem bunu kullanır. */
+const aktifKayitKosulu = isNull(leads.silindiTarihi);
+
 function filtreKosulu(ctx: TenantContext, f: KayitFiltresi): SQL {
-  const kosullar: SQL[] = [eq(leads.tenantId, ctx.tenantId)];
+  const kosullar: SQL[] = [eq(leads.tenantId, ctx.tenantId), aktifKayitKosulu];
   if (f.durum) kosullar.push(eq(leads.durum, f.durum));
   if (f.iletiIzni) kosullar.push(eq(leads.iletiIzni, f.iletiIzni));
   if (f.kaynak) kosullar.push(eq(leads.kaynak, f.kaynak));
@@ -166,7 +169,13 @@ export function grupSayilari(ctx: TenantContext, f: Omit<KayitFiltresi, "grup" |
 }
 
 export function kayitGetir(ctx: TenantContext, id: string): Kayit | null {
-  return db.select().from(leads).where(and(eq(leads.id, id), eq(leads.tenantId, ctx.tenantId))).get() ?? null;
+  return (
+    db
+      .select()
+      .from(leads)
+      .where(and(eq(leads.id, id), eq(leads.tenantId, ctx.tenantId), aktifKayitKosulu))
+      .get() ?? null
+  );
 }
 
 /** Bir taramanın bulduğu place_id'leri kayıt olarak ekler; var olanlar atlanır. */
@@ -177,7 +186,7 @@ export function placeIdLeadleri(ctx: TenantContext, placeIdler: string[]): { id:
   return db
     .select({ id: leads.id, placeId: leads.placeId })
     .from(leads)
-    .where(and(eq(leads.tenantId, ctx.tenantId), inArray(leads.placeId, benzersiz)))
+    .where(and(eq(leads.tenantId, ctx.tenantId), aktifKayitKosulu, inArray(leads.placeId, benzersiz)))
     .all()
     .flatMap((k) => (k.placeId ? [{ id: k.id, placeId: k.placeId }] : []));
 }
@@ -266,7 +275,7 @@ export function kayitGuncelle(
   secenek: { aliciTuruAciklamasi?: string | null } = {},
 ): Kayit | null {
   return db.transaction((tx) => {
-    const kosul = and(eq(leads.id, id), eq(leads.tenantId, ctx.tenantId));
+    const kosul = and(eq(leads.id, id), eq(leads.tenantId, ctx.tenantId), aktifKayitKosulu);
     const eski = tx.select().from(leads).where(kosul).get();
     if (!eski) return null;
 
@@ -374,20 +383,62 @@ export function kayitGuncelle(
 }
 
 /** Kaydı ve olaylarını siler. Kayıt bu kiracıya ait değilse false. */
-export function kayitSil(ctx: TenantContext, id: string): boolean {
-  const silinen = db
-    .delete(leads)
-    .where(and(eq(leads.id, id), eq(leads.tenantId, ctx.tenantId)))
-    .returning({ id: leads.id })
-    .get();
-  return Boolean(silinen);
+/**
+ * Tek kaydı çöp kutusuna taşır (geri yüklenebilir; COP_KUTUSU_GUN gün sonra günlük bakım kalıcı siler). Olaylar, sohbet,
+ * izin / RET ve kampanya geçmişi kalır. Denetim kaydına yazılır.
+ */
+export function kayitSil(ctx: TenantContext, id: string, simdi = new Date()): boolean {
+  return db.transaction((tx) => {
+    const silinen = tx
+      .update(leads)
+      .set({ silindiTarihi: simdi, guncellemeTarihi: simdi })
+      .where(and(eq(leads.id, id), eq(leads.tenantId, ctx.tenantId), aktifKayitKosulu))
+      .returning({ ad: leads.isletmeAdi, yetkili: leads.yetkiliAdi })
+      .get();
+    if (!silinen) return false;
+    tx.insert(denetimKayitlari)
+      .values({
+        id: crypto.randomUUID(),
+        tenantId: ctx.tenantId,
+        kullaniciId: ctx.userId || null,
+        kullaniciAdi: tx.select({ ad: user.name }).from(user).where(eq(user.id, ctx.userId)).get()?.ad ?? null,
+        olay: DENETIM_KAYIT_COP,
+        deger: "1",
+        aciklama: "1 kayıt çöp kutusuna taşındı (kayıt ayrıntısından).",
+        tarih: simdi,
+      })
+      .run();
+    return true;
+  });
+}
+
+/**
+ * Toplu işlem seçimini kayıt kimliklerine çevirir (çöp kutusuna taşıma). Filtrede beklenenToplam değiştiyse
+ * TopluSecimDegistiHatasi; TOPLU_ISLEM_AZAMI aşılırsa KayitKuraliHatasi. Yalnızca aktif kayıtlar.
+ */
+export function topluSecimIdleri(ctx: TenantContext, secim: TopluSecim): string[] {
+  yoneticiOlmali(ctx);
+  if ("idler" in secim) {
+    const benzersiz = [...new Set(secim.idler)];
+    if (benzersiz.length > TOPLU_ISLEM_AZAMI) throw new KayitKuraliHatasi(TOPLU_ISLEM_SINIRI_METNI, 400);
+    return db
+      .select({ id: leads.id })
+      .from(leads)
+      .where(and(eq(leads.tenantId, ctx.tenantId), aktifKayitKosulu, inArray(leads.id, benzersiz)))
+      .all()
+      .map((k) => k.id);
+  }
+  const idler = db.select({ id: leads.id }).from(leads).where(filtreKosulu(ctx, secim.filtre)).all().map((k) => k.id);
+  if (secim.beklenenToplam !== undefined && idler.length !== secim.beklenenToplam) throw new TopluSecimDegistiHatasi(idler.length);
+  if (idler.length > TOPLU_ISLEM_AZAMI) throw new KayitKuraliHatasi(TOPLU_ISLEM_SINIRI_METNI, 400);
+  return idler;
 }
 
 export function durumSayilari(ctx: TenantContext): Record<KayitDurumu, number> {
   const satirlar = db
     .select({ durum: leads.durum, n: count() })
     .from(leads)
-    .where(eq(leads.tenantId, ctx.tenantId))
+    .where(and(eq(leads.tenantId, ctx.tenantId), aktifKayitKosulu))
     .groupBy(leads.durum)
     .all();
   const sonuc = { yeni: 0, iletisimde: 0, gorusme: 0, kazanildi: 0, ilgilenmiyor: 0 };
@@ -398,7 +449,7 @@ export function durumSayilari(ctx: TenantContext): Record<KayitDurumu, number> {
 export function etiketleriListele(ctx: TenantContext): string[] {
   const satirlar = db.all<{ value: string }>(
     sql`select distinct json_each.value as value from ${leads}, json_each(${leads.etiketler})
-        where ${leads.tenantId} = ${ctx.tenantId} order by 1`,
+        where ${leads.tenantId} = ${ctx.tenantId} and ${leads.silindiTarihi} is null order by 1`,
   );
   return satirlar.map((s) => s.value);
 }
@@ -408,7 +459,7 @@ export function taramaKayitlari(ctx: TenantContext, scanId: string) {
   return db
     .select({ id: leads.id, placeId: leads.placeId, durum: leads.durum })
     .from(leads)
-    .where(and(eq(leads.tenantId, ctx.tenantId), eq(leads.scanId, scanId), isNotNull(leads.placeId)))
+    .where(and(eq(leads.tenantId, ctx.tenantId), eq(leads.scanId, scanId), isNotNull(leads.placeId), aktifKayitKosulu))
     .all() as { id: string; placeId: string; durum: Kayit["durum"] }[];
 }
 
@@ -418,7 +469,7 @@ export function taramaKayitlari(ctx: TenantContext, scanId: string) {
  * için döner. Sıra taramada eklenme sırasıdır (karar verilince kayıt sayfadan kaymaz).
  */
 export function taramaSonuclariListele(ctx: TenantContext, scanId: string, secenek: { sayfa?: number; karar?: TaramaKarari } = {}) {
-  const temel = and(eq(taramaSonuclari.tenantId, ctx.tenantId), eq(taramaSonuclari.scanId, scanId), eq(leads.tenantId, ctx.tenantId));
+  const temel = and(eq(taramaSonuclari.tenantId, ctx.tenantId), eq(taramaSonuclari.scanId, scanId), eq(leads.tenantId, ctx.tenantId), aktifKayitKosulu);
   const kararKosulu =
     secenek.karar === "ilgi" ? eq(leads.inceleme, "ilgileniyor") : secenek.karar === "gec" ? eq(leads.inceleme, "ilgilenmiyor") : undefined;
   const kosul = kararKosulu ? and(temel, kararKosulu) : temel;
@@ -491,7 +542,7 @@ export function ekTelefonluKayitlar(ctx: TenantContext): { id: string; ekTelefon
   return db
     .select({ id: leads.id, ekTelefon: leads.ekTelefon })
     .from(leads)
-    .where(and(eq(leads.tenantId, ctx.tenantId), sql`${leads.ekTelefon} is not null`))
+    .where(and(eq(leads.tenantId, ctx.tenantId), aktifKayitKosulu, sql`${leads.ekTelefon} is not null`))
     .all() as { id: string; ekTelefon: string }[];
 }
 
@@ -560,6 +611,48 @@ export function kisileriEkle(
   return eklenen;
 }
 
+export type TelefonKaydi = {
+  id: string;
+  telefonE164: string;
+  isletmeAdi: string | null;
+  yetkiliAdi: string | null;
+  eposta: string | null;
+  notlar: string | null;
+  etiketler: string[];
+  aliciTuru: Kayit["aliciTuru"];
+  izin: "yok" | "var" | "ret";
+};
+
+/** Çakışan aktif kayıtlar, güncelleme önizlemesi için alanları ve WhatsApp izniyle. Çöp kutusu eşleşmez. */
+export function telefonlaKayitAyrintilari(ctx: TenantContext, telefonlar: string[]): TelefonKaydi[] {
+  const benzersiz = [...new Set(telefonlar)];
+  const sonuc: TelefonKaydi[] = [];
+  for (let i = 0; i < benzersiz.length; i += 500) {
+    const parca = benzersiz.slice(i, i + 500);
+    const satirlar = db
+      .select({
+        id: leads.id,
+        telefonE164: leads.telefonE164,
+        isletmeAdi: leads.isletmeAdi,
+        yetkiliAdi: leads.yetkiliAdi,
+        eposta: leads.eposta,
+        notlar: leads.notlar,
+        etiketler: leads.etiketler,
+        aliciTuru: leads.aliciTuru,
+        izin: whatsappKisileri.izin,
+      })
+      .from(leads)
+      .leftJoin(whatsappKisileri, and(eq(whatsappKisileri.tenantId, leads.tenantId), eq(whatsappKisileri.leadId, leads.id)))
+      .where(and(eq(leads.tenantId, ctx.tenantId), aktifKayitKosulu, inArray(leads.telefonE164, parca)))
+      .all();
+    for (const s of satirlar) {
+      if (!s.telefonE164) continue;
+      sonuc.push({ ...s, telefonE164: s.telefonE164, etiketler: s.etiketler ?? [], izin: s.izin ?? "yok" });
+    }
+  }
+  return sonuc;
+}
+
 /** Normalize telefonu (905XXXXXXXXX) verilen numaralardan biri olan kayıtlar: içe aktarma çakışması, WhatsApp eşleştirmesi. */
 export function telefonlaKayitlar(ctx: TenantContext, telefonlar: string[]): { id: string; telefonE164: string }[] {
   const benzersiz = [...new Set(telefonlar)];
@@ -569,7 +662,7 @@ export function telefonlaKayitlar(ctx: TenantContext, telefonlar: string[]): { i
       ...(db
         .select({ id: leads.id, telefonE164: leads.telefonE164 })
         .from(leads)
-        .where(and(eq(leads.tenantId, ctx.tenantId), inArray(leads.telefonE164, benzersiz.slice(i, i + 500))))
+        .where(and(eq(leads.tenantId, ctx.tenantId), aktifKayitKosulu, inArray(leads.telefonE164, benzersiz.slice(i, i + 500))))
         .all() as { id: string; telefonE164: string }[]),
     );
   }
@@ -744,7 +837,7 @@ export function kayitlariTopluGuncelle(ctx: TenantContext, secim: TopluSecim, is
             ...tx
               .select(kolonlar)
               .from(leads)
-              .where(and(eq(leads.tenantId, ctx.tenantId), inArray(leads.id, benzersiz.slice(i, i + 500))))
+              .where(and(eq(leads.tenantId, ctx.tenantId), aktifKayitKosulu, inArray(leads.id, benzersiz.slice(i, i + 500))))
               .all(),
           );
         }

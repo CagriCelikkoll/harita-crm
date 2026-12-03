@@ -181,6 +181,11 @@ export const leads = sqliteTable(
     yonlendirenSohbetId: text("yonlendiren_sohbet_id"),
     olusturmaTarihi: zaman("olusturma_tarihi").notNull().default(simdi),
     guncellemeTarihi: zaman("guncelleme_tarihi").notNull().default(simdi),
+    // Çöp kutusu (0036): doluysa kayıt listede ve gönderimde yoktur; geri yüklenebilir. Kalıcı silme ayrıca işaretlenir.
+    silindiTarihi: zaman("silindi_tarihi"),
+    // Kalıcı silme (0037): kişisel alanlar boşaltılır, sohbet / olay / izin satırları silinir; satır yalnızca kampanya
+    // istatistikleri (message_queue) bozulmasın diye iz olarak kalır. Hiçbir listede görünmez, geri yüklenemez.
+    kaliciSilindi: integer("kalici_silindi", { mode: "boolean" }).notNull().default(false),
   },
   (t) => [
     // NULL place_id'ler (Google dışı kayıtlar) birbiriyle çakışmaz.
@@ -189,6 +194,7 @@ export const leads = sqliteTable(
     uniqueIndex("leads_tenant_id_uq").on(t.tenantId, t.id),
     index("leads_tenant_guncelleme_idx").on(t.tenantId, t.guncellemeTarihi),
     index("leads_tenant_telefon_idx").on(t.tenantId, t.telefonE164),
+    index("leads_tenant_silindi_idx").on(t.tenantId, t.silindiTarihi),
     check("leads_kaynak_place_ck", sql`(${t.kaynak} = 'google') = (${t.placeId} is not null)`),
   ],
 );
@@ -280,15 +286,54 @@ export const iceAktarmalar = sqliteTable(
     guncellenen: integer("guncellenen").notNull().default(0),
     hatali: integer("hatali").notNull().default(0),
     cakisan: integer("cakisan").notNull().default(0),
+    // Telefonu zaten kayıtlı olup bu partide güncellenmeyen satırlar (atla, ya da güncellemede değişen alan yok).
+    atlanan: integer("atlanan").notNull().default(0),
     engelli: integer("engelli").notNull().default(0),
     beyanOnayTarihi: zaman("beyan_onay_tarihi"),
     beyanSurumu: text("beyan_surumu"),
     olusturmaTarihi: zaman("olusturma_tarihi").notNull().default(simdi),
     tamamlanmaTarihi: zaman("tamamlanma_tarihi"),
+    // "Bu içe aktarmayı geri al" (0037): bir kez yapılır.
+    geriAlmaTarihi: zaman("geri_alma_tarihi"),
   },
   (t) => [
     uniqueIndex("ice_aktarmalar_tenant_id_uq").on(t.tenantId, t.id),
     index("ice_aktarmalar_tenant_idx").on(t.tenantId, t.olusturmaTarihi),
+  ],
+);
+
+/**
+ * İçe aktarma partisinin kayıt izi (0036): yeni eklenen kişilerin kimliği ve güncellenen alanların önceki / yazılan
+ * değerleri. Geri alma bunu kullanır. Dosya satırlarının kendisi burada değildir (oturum bitince silinir).
+ */
+export type IceAktarmaAnlik = {
+  isletmeAdi?: string | null;
+  yetkiliAdi?: string | null;
+  eposta?: string | null;
+  notlar?: string | null;
+  etiketler?: string[];
+  /** null: WhatsApp satırı yoktu. Yalnızca bu içe aktarmanın yazdığı izin. */
+  izin?: { izin: "yok" | "var" | "ret"; kaynak: string | null; tarih: string | null } | null;
+};
+
+export const iceAktarmaDegisiklikleri = sqliteTable(
+  "ice_aktarma_degisiklikleri",
+  {
+    id: text("id").primaryKey(),
+    tenantId: text("tenant_id")
+      .notNull()
+      .references(() => tenants.id, { onDelete: "cascade" }),
+    iceAktarmaId: text("ice_aktarma_id").notNull(),
+    leadId: text("lead_id").notNull(),
+    tur: text("tur", { enum: ["eklendi", "guncellendi"] }).notNull(),
+    onceki: text("onceki", { mode: "json" }).$type<IceAktarmaAnlik | null>(),
+    yazilan: text("yazilan", { mode: "json" }).$type<IceAktarmaAnlik | null>(),
+  },
+  (t) => [
+    foreignKey({ columns: [t.tenantId, t.iceAktarmaId], foreignColumns: [iceAktarmalar.tenantId, iceAktarmalar.id] }).onDelete(
+      "cascade",
+    ),
+    index("ice_aktarma_degisiklikleri_parti_idx").on(t.tenantId, t.iceAktarmaId),
   ],
 );
 

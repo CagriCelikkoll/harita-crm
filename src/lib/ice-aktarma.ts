@@ -92,11 +92,16 @@ export function eslemOner(basliklar: string[]): SutunEslemi {
   return eslem;
 }
 
-export type CakismaPolitikasi = "atla" | "bos_doldur";
+export type CakismaPolitikasi = "atla" | "bos_doldur" | "dosya_oncelikli";
 export const CAKISMA_POLITIKA_ADLARI: Record<CakismaPolitikasi, string> = {
   atla: "Atla ve raporla",
-  bos_doldur: "Yalnızca boş alanları doldur",
+  bos_doldur: "Mevcut kaydı güncelle (boş alanları doldur)",
+  dosya_oncelikli: "Mevcut kaydı güncelle (dosyadaki değerler öncelikli)",
 };
+
+/** Güncelleme modu: atla dışındaki çakışma politikaları. */
+export const guncellemeModu = (p: CakismaPolitikasi): "bos_doldur" | "dosya_oncelikli" | null =>
+  p === "atla" ? null : p;
 
 /** Önizleme raporunda bir satırın sonucu. satir: dosyadaki satır numarası (başlık 1. satır). */
 export type SatirSorunu = { satir: number; neden: string };

@@ -148,8 +148,15 @@ describe("ret verilmiş kaydın tüm adresleri engellenir", () => {
     iceAktarmaUygula(ctx, oturumu.id, {
       eslem: {} as never,
       yeniler: [],
-      doldurmalar: [{ leadId: b.id, alanlar: { eposta: "aktarilan@ornek.com" }, izin: null }],
-      sayilar: { hatali: 0, cakisan: 1, engelli: 0 },
+      doldurmalar: [
+        {
+          leadId: b.id,
+          mod: "bos_doldur",
+          gelen: { isletmeAdi: null, yetkiliAdi: null, eposta: "aktarilan@ornek.com", notlar: null, etiketler: [] },
+          izin: null,
+        },
+      ],
+      sayilar: { hatali: 0, cakisan: 1, engelli: 0, atlanan: 0 },
       beyanOnaylandi: false,
     });
     expect(kayitGetir(ctx, b.id)?.eposta).toBe("aktarilan@ornek.com");

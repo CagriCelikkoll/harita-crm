@@ -22,20 +22,21 @@ import {
   GORUSME_ONAY_SINIRI_METNI,
   type AliciTuru,
 } from "@/lib/mesajlasma";
-import { TOPLU_ATLAMA_NEDENLERI, TOPLU_ISLEM_AZAMI, TOPLU_ISLEM_SINIRI_METNI, type TopluAtlamaNedeni } from "@/lib/sabitler";
+import { COP_KUTUSU_GUN, TOPLU_ATLAMA_NEDENLERI, TOPLU_ISLEM_AZAMI, TOPLU_ISLEM_SINIRI_METNI, type TopluAtlamaNedeni } from "@/lib/sabitler";
 import type { TopluSonuc } from "@/server/repo/kayitlar";
 import { GorusmePenceresi } from "./gorusme-penceresi";
 import type { TabloSatiri } from "./kayit-tablosu";
 
 export type TopluSecimGovdesi = { tur: "idler"; idler: string[] } | { tur: "filtre"; sorgu: string; beklenenToplam: number };
 
-type IslemTuru = "etiket_ekle" | "etiket_kaldir" | "alici_turu" | "whatsapp_izni" | "gorusme_onayi";
+type IslemTuru = "etiket_ekle" | "etiket_kaldir" | "alici_turu" | "whatsapp_izni" | "gorusme_onayi" | "sil";
 const ISLEM_ADLARI: Record<IslemTuru, string> = {
   etiket_ekle: "Etiket ekle",
   etiket_kaldir: "Etiket kaldır",
   alici_turu: "Alıcı türünü değiştir",
   whatsapp_izni: "WhatsApp iznini kaydet",
   gorusme_onayi: "Görüşme sonucu gir",
+  sil: "Sil (çöp kutusuna taşı)",
 };
 type IzinKaynagi = (typeof TOPLU_IZIN_KAYNAKLARI)[number];
 
@@ -66,6 +67,7 @@ const AYNI_ADLARI: Record<IslemTuru, string> = {
   alici_turu: "zaten bu türde",
   whatsapp_izni: "zaten izinli",
   gorusme_onayi: "onay verilmedi",
+  sil: "zaten silinmiş",
 };
 const DEGISIM_ADLARI: Record<IslemTuru, (n: string) => string> = {
   etiket_ekle: (n) => `${n} kayda eklenecek`,
@@ -73,6 +75,7 @@ const DEGISIM_ADLARI: Record<IslemTuru, (n: string) => string> = {
   alici_turu: (n) => `${n} kaydın türü değişecek`,
   whatsapp_izni: (n) => `${n} kayda kaydedilecek`,
   gorusme_onayi: (n) => `${n} kayda kaydedilecek`,
+  sil: (n) => `${n} kayıt çöp kutusuna taşınacak`,
 };
 
 /**
@@ -123,6 +126,39 @@ export function TopluIslemCubugu(props: {
   const [gorusmeAcik, setGorusmeAcik] = useState(false);
   const [gorusmeNesil, setGorusmeNesil] = useState(0);
   const listeId = useId();
+  // Toplu silme: onay penceresinde etkilenen kayıt sayıları; kullanıcı kayıt sayısını aynen yazar.
+  const [silAcik, setSilAcik] = useState(false);
+  const [silEtki, setSilEtki] = useState<{ kayit: number; kampanyali: number; sohbetli: number; retli: number } | null>(null);
+  const [silOnay, setSilOnay] = useState("");
+
+  async function silmeOnizle() {
+    setSilEtki(null);
+    setSilOnay("");
+    setSilAcik(true);
+    const y = await apiIstek<{ etki: NonNullable<typeof silEtki> }>("/api/kayitlar/cop", {
+      method: "POST",
+      govde: { islem: "tasi", secim: props.secim, onizleme: true },
+    });
+    if (y.ok) return setSilEtki(y.veri.etki);
+    setSilAcik(false);
+    setHata(y.hata);
+    if (y.durum === 409) props.onSayiDegisti();
+  }
+
+  async function silmeUygula() {
+    if (!silEtki) return;
+    setSilAcik(false);
+    setGonderiliyor(true);
+    setHata(null);
+    const y = await apiIstek<{ tasinan: number }>("/api/kayitlar/cop", {
+      method: "POST",
+      govde: { islem: "tasi", secim: props.secim, onay: Number(silOnay) },
+    });
+    setGonderiliyor(false);
+    if (y.ok) return props.onTamam(`${sayiYaz(y.veri.tasinan)} kayıt çöp kutusuna taşındı.`);
+    setHata(y.hata);
+    if (y.durum === 409) props.onSayiDegisti();
+  }
 
   // Sunucu ve tek kayıt düzenlemesiyle aynı biçim (trim + küçük harf).
   const temizEtiket = etiket.trim().toLowerCase();
@@ -130,7 +166,7 @@ export function TopluIslemCubugu(props: {
   const gorusmeUygun = !props.tumFiltre && props.sayi > 0 && props.sayi <= GORUSME_ONAY_AZAMI;
   const hazir =
     (tur === "gorusme_onayi" ? gorusmeUygun : !sinirAsildi) &&
-    (tur === "gorusme_onayi" || tur === "whatsapp_izni" ? true : tur === "alici_turu" ? aliciTuru !== "" : temizEtiket.length > 0 && temizEtiket.length <= 40);
+    (tur === "gorusme_onayi" || tur === "whatsapp_izni" || tur === "sil" ? true : tur === "alici_turu" ? aliciTuru !== "" : temizEtiket.length > 0 && temizEtiket.length <= 40);
   // WhatsApp izni: kaynak, "Diğer" ise açıklama ve beyan onay penceresinde zorunlu.
   const izinHazir = izinKaynagi !== "" && (izinKaynagi !== "diger" || izinAciklamasi.trim().length > 0) && beyan;
   const degisecekYok = onizleme?.durum === "tamam" && onizleme.sonuc.degisen === 0;
@@ -205,6 +241,10 @@ export function TopluIslemCubugu(props: {
           e.preventDefault();
           if (!hazir || gonderiliyor) return;
           setBeyan(false); // beyan her işlemde yeniden onaylanır
+          if (tur === "sil") {
+            void silmeOnizle();
+            return;
+          }
           if (tur === "gorusme_onayi") {
             setGorusmeNesil((n) => n + 1);
             setGorusmeAcik(true);
@@ -224,7 +264,7 @@ export function TopluIslemCubugu(props: {
             ))}
           </Secim>
         </label>
-        {tur === "whatsapp_izni" || tur === "gorusme_onayi" ? null : tur === "alici_turu" ? (
+        {tur === "whatsapp_izni" || tur === "gorusme_onayi" || tur === "sil" ? null : tur === "alici_turu" ? (
           <label className="etiket">
             Yeni alıcı türü
             <Secim value={aliciTuru} onChange={(e) => setAliciTuru(e.target.value as AliciTuru | "")}>
@@ -341,6 +381,45 @@ export function TopluIslemCubugu(props: {
               atlanır.
             </p>
           </>
+        )}
+      </Diyalog>
+      <Diyalog
+        acik={silAcik}
+        onKapat={() => setSilAcik(false)}
+        baslik="Seçili kayıtlar silinsin mi?"
+        eylemler={
+          <>
+            <Dugme onClick={() => setSilAcik(false)}>Vazgeç</Dugme>
+            <Dugme tur="tehlike" disabled={!silEtki || Number(silOnay) !== silEtki.kayit || silEtki.kayit === 0} onClick={silmeUygula}>
+              Sil
+            </Dugme>
+          </>
+        }
+      >
+        {silEtki ? (
+          <>
+            <p>
+              {sayiYaz(silEtki.kayit)} kayıt çöp kutusuna taşınacak. Kayıtlar listelerden, kampanyalardan ve gönderimden çıkar; {COP_KUTUSU_GUN} gün
+              içinde Çöp kutusu&apos;ndan geri yüklenebilir, sonra kalıcı silinir.
+            </p>
+            {(silEtki.kampanyali > 0 || silEtki.sohbetli > 0) && (
+              <p className="text-uyari">
+                {sayiYaz(silEtki.kampanyali)} kayıt kampanya almış, {sayiYaz(silEtki.sohbetli)} kaydın sohbeti var.
+              </p>
+            )}
+            {silEtki.retli > 0 && (
+              <p>
+                RET vermiş ya da engel listesindeki {sayiYaz(silEtki.retli)} kaydın numarası kalıcı silmede engel listesinde kalır; aynı
+                numaraya yeniden izin yazılamaz.
+              </p>
+            )}
+            <label className="etiket">
+              Onaylamak için kayıt sayısını yazın: {silEtki.kayit}
+              <input className="girdi" inputMode="numeric" value={silOnay} onChange={(e) => setSilOnay(e.target.value.trim())} />
+            </label>
+          </>
+        ) : (
+          <DonerGosterge boyut={14} etiket="Etkilenecek kayıtlar sayılıyor…" />
         )}
       </Diyalog>
       {gorusmeAcik && (

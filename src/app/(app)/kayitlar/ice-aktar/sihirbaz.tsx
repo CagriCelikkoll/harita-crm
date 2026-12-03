@@ -173,8 +173,9 @@ export function IceAktarmaSihirbazi() {
       <section className="kart max-w-2xl space-y-2">
         <h2 className="font-semibold">İçe aktarma tamamlandı</h2>
         <ul className="list-inside list-disc text-sm">
-          <li>Eklenen yeni kişi: {sayi(sonuc.eklenen)}</li>
-          <li>Boş alanları doldurulan mevcut kayıt: {sayi(sonuc.guncellenen)}</li>
+          <li>Eklenen: {sayi(sonuc.eklenen)}</li>
+          <li>Güncellenen: {sayi(sonuc.guncellenen)}</li>
+          <li>Atlanan: {sayi(sonuc.atlanan)}</li>
           <li>Mevcut kayıtla çakışan: {sayi(sonuc.cakisan)}</li>
           <li>Hatalı (alınmadı): {sayi(sonuc.hatali)}</li>
           <li>Engel listesinde (eklendi ama ileti gönderilmez): {sayi(sonuc.engelli)}</li>
@@ -350,7 +351,10 @@ export function IceAktarmaSihirbazi() {
           </label>
         )}
         <p className="text-xs text-soluk">
-          Ret işaretli mevcut kayıtların izni hiçbir koşulda değiştirilmez; engel listesindeki numaralara izin yazılmaz.
+          Güncellemede etiketler birleşir, not mevcut notun sonuna eklenir. İzin ve ret dosyadaki ad/e-posta ile değişmez:
+          izin yalnızca izin sütunu (ya da toplu izin) ve mevcut kurallarla yazılır, ret hiç kalkmaz. Alıcı türü doluysa
+          dosyadan değişmez. Ret işaretli mevcut kayıtların izni hiçbir koşulda değiştirilmez; engel listesindeki numaralara
+          izin yazılmaz.
         </p>
 
         {oturum.googleEtiketleri.length > 0 && (
@@ -450,6 +454,10 @@ export function IceAktarmaSihirbazi() {
             <dd>{sayi(rapor.toplam)}</dd>
             <dt className="text-soluk">Yeni eklenecek</dt>
             <dd>{sayi(rapor.yeni)}</dd>
+            <dt className="text-soluk">Güncellenecek</dt>
+            <dd>{sayi(rapor.guncellenecek)}</dd>
+            <dt className="text-soluk">Atlanacak</dt>
+            <dd>{sayi(rapor.atlanan)}</dd>
             <dt className="text-soluk">Mevcut kayıtla çakışan</dt>
             <dd>{sayi(rapor.cakisan)}</dd>
             <dt className="text-soluk">Hatalı (alınmayacak)</dt>
@@ -469,6 +477,25 @@ export function IceAktarmaSihirbazi() {
             <dt className="text-soluk">Eklenecek ama izni yazılmayacak</dt>
             <dd className={rapor.uyari ? "text-uyari" : ""}>{sayi(rapor.uyari)}</dd>
           </dl>
+          {rapor.ornekGuncellemeler.length > 0 && (
+            <details className="text-sm" open>
+              <summary className="cursor-pointer">Güncellenecek örnekler ({sayi(rapor.ornekGuncellemeler.length)})</summary>
+              <ul className="mt-2 max-h-60 space-y-2 overflow-y-auto text-xs">
+                {rapor.ornekGuncellemeler.map((o) => (
+                  <li key={o.satir}>
+                    <span className="font-medium">Satır {o.satir} · {o.ad}</span>
+                    <ul className="ml-4 list-disc">
+                      {o.degisiklikler.map((d) => (
+                        <li key={d.alan}>
+                          {d.alan}: {d.once} → {d.sonra}
+                        </li>
+                      ))}
+                    </ul>
+                  </li>
+                ))}
+              </ul>
+            </details>
+          )}
           {rapor.uyarilar.length > 0 && (
             <details className="text-sm">
               <summary className="cursor-pointer">İzni yazılmayacak satırlar ({sayi(rapor.uyari)})</summary>

@@ -25,7 +25,7 @@ export type KampanyaAdayi = Pick<
 >;
 
 function adayKosulu(ctx: TenantContext, f: KampanyaFiltresi): SQL {
-  const kosullar: SQL[] = [eq(leads.tenantId, ctx.tenantId)];
+  const kosullar: SQL[] = [eq(leads.tenantId, ctx.tenantId), isNull(leads.silindiTarihi)];
   if (f.durum) kosullar.push(eq(leads.durum, f.durum));
   if (f.aliciTuru) kosullar.push(eq(leads.aliciTuru, f.aliciTuru));
   if (f.etiket) {
@@ -50,7 +50,13 @@ const ADAY_ALANLARI = {
 
 /** Tek alıcılı kampanyanın adayı: bu kiracının kaydı (yoksa null). */
 export function kampanyaAdayiGetir(ctx: TenantContext, leadId: string): KampanyaAdayi | null {
-  return db.select(ADAY_ALANLARI).from(leads).where(and(eq(leads.tenantId, ctx.tenantId), eq(leads.id, leadId))).get() ?? null;
+  return (
+    db
+      .select(ADAY_ALANLARI)
+      .from(leads)
+      .where(and(eq(leads.tenantId, ctx.tenantId), eq(leads.id, leadId), isNull(leads.silindiTarihi)))
+      .get() ?? null
+  );
 }
 
 /** Filtreye uyan kayıtlar (en fazla KAMPANYA_AZAMI_ALICI + 1: fazlası "çok fazla alıcı" demektir). */
@@ -159,7 +165,7 @@ export function kampanyaOlustur(ctx: TenantContext, k: YeniKampanya, alicilar: K
         tx
           .select({ id: leads.id })
           .from(leads)
-          .where(and(eq(leads.tenantId, ctx.tenantId), inArray(leads.id, parca.map((a) => a.leadId))))
+          .where(and(eq(leads.tenantId, ctx.tenantId), isNull(leads.silindiTarihi), inArray(leads.id, parca.map((a) => a.leadId))))
           .all()
           .map((s) => s.id),
       );

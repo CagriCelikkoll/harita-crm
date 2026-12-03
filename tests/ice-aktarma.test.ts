@@ -204,6 +204,64 @@ describe("uygulama", () => {
     db.$client.prepare("update ice_aktarmalar set olusturma_tarihi = ? where id = ?").run(Date.now() - 61 * 60_000, o.id);
     expect(() => svc.iceAktarmaOnizle(ctx, o.id, ESLEM, SECENEK)).toThrow(/süresi doldu/);
   });
+
+  it("iki güncelleme modu: boş alan, dosya önceliği, etiket/not birleşimi, izin ve ret dosyadan değişmez, önizleme sayıları", async () => {
+    const { ctx } = kiraciOlustur("Guncelle");
+    const [kayit] = kisileriEkle(
+      ctx,
+      [{ kaynak: "elle", ekTelefon: "0532 000 11 22", yetkiliAdi: "Eski", isletmeAdi: "Eski Ltd", notlar: "eski not", etiketler: ["a"], aliciTuru: "tacir_esnaf" }],
+      "x",
+    );
+    whatsappIzniAyarla(ctx, kayit.id, { izin: "var", kaynak: "form" });
+    const csv = "Ad;Telefon;E-posta;İşletme;Not;Etiket;Tür;İzin\nYeni Ad;0532 000 11 22;a@ornek.test;Yeni Ltd;eski not;b, a;bireysel;ret\n";
+    const eslem = { yetkiliAdi: 0, telefon: 1, eposta: 2, isletmeAdi: 3, not: 4, etiketler: 5, aliciTuru: 6, whatsappIzni: 7 };
+
+    const o1 = await baslat(ctx, csv);
+    const onizleme = svc.iceAktarmaOnizle(ctx, o1.id, eslem, { ...SECENEK, cakisma: "bos_doldur" });
+    expect(onizleme).toMatchObject({ yeni: 0, guncellenecek: 1, atlanan: 0, cakisan: 1 });
+    expect(onizleme.ornekGuncellemeler[0].degisiklikler.map((d) => d.alan)).toEqual(expect.arrayContaining(["E-posta", "Etiketler"]));
+    expect(onizleme.ornekGuncellemeler[0].degisiklikler.find((d) => d.alan === "Etiketler")).toMatchObject({ once: "a", sonra: "a, b" });
+    expect(onizleme.ornekGuncellemeler[0].degisiklikler.some((d) => d.alan === "WhatsApp izni" || d.alan === "Yetkili adı")).toBe(false);
+
+    svc.iceAktarmaTamamla(ctx, o1.id, eslem, { ...SECENEK, cakisma: "bos_doldur" }, false, true);
+    expect(kayitGetir(ctx, kayit.id)).toMatchObject({
+      yetkiliAdi: "Eski",
+      isletmeAdi: "Eski Ltd",
+      eposta: "a@ornek.test",
+      notlar: "eski not",
+      etiketler: ["a", "b"],
+      aliciTuru: "tacir_esnaf",
+      iletiIzni: "ret",
+    });
+    expect(whatsappKisisiGetir(ctx, kayit.id)?.izin).toBe("ret");
+
+    const csv2 = "Ad;Telefon;E-posta;İşletme;Not;Etiket;Tür;İzin\nDosya Ad;0532 000 11 22;b@ornek.test;Dosya Ltd;yeni not;c;bireysel;var\n";
+    const o2 = await baslat(ctx, csv2);
+    const onizleme2 = svc.iceAktarmaOnizle(ctx, o2.id, eslem, { ...SECENEK, cakisma: "dosya_oncelikli", varsayilanIzinKaynagi: "form" });
+    expect(onizleme2.guncellenecek).toBe(1);
+    expect(onizleme2.ornekGuncellemeler[0].degisiklikler.map((d) => `${d.alan}: ${d.once} → ${d.sonra}`)).toEqual(
+      expect.arrayContaining(["Yetkili adı: Eski → Dosya Ad", "İşletme adı: Eski Ltd → Dosya Ltd", "Not: eski not → eski not\nyeni not"]),
+    );
+    const sonuc = svc.iceAktarmaTamamla(ctx, o2.id, eslem, { ...SECENEK, cakisma: "dosya_oncelikli", varsayilanIzinKaynagi: "form" }, true);
+    expect(sonuc).toMatchObject({ eklenen: 0, guncellenen: 1, atlanan: 0 });
+    expect(kayitGetir(ctx, kayit.id)).toMatchObject({
+      yetkiliAdi: "Dosya Ad",
+      isletmeAdi: "Dosya Ltd",
+      eposta: "b@ornek.test",
+      notlar: "eski not\nyeni not",
+      etiketler: ["a", "b", "c"],
+      aliciTuru: "tacir_esnaf",
+      iletiIzni: "ret",
+    });
+    expect(whatsappKisisiGetir(ctx, kayit.id)?.izin).toBe("ret");
+    const parti = db.$client.prepare("select onceki, yazilan from ice_aktarma_degisiklikleri where ice_aktarma_id = ? and tur = 'guncellendi'").get(o2.id) as {
+      onceki: string;
+      yazilan: string;
+    };
+    expect(JSON.parse(parti.onceki).yetkiliAdi).toBe("Eski");
+    expect(JSON.parse(parti.yazilan).yetkiliAdi).toBe("Dosya Ad");
+    expect(JSON.parse(parti.yazilan).izin).toBeUndefined();
+  });
 });
 
 describe("API", () => {

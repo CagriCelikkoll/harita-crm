@@ -253,6 +253,20 @@
       "when": 1796040000000,
       "tag": "0035_dusuk_kalite_saat_siniri",
       "breakpoints": true
+    },
+    {
+      "idx": 36,
+      "version": "6",
+      "when": 1796126400000,
+      "tag": "0036_ice_aktarma_partisi",
+      "breakpoints": true
+    },
+    {
+      "idx": 37,
+      "version": "6",
+      "when": 1796212800000,
+      "tag": "0037_cop_kutusu",
+      "breakpoints": true
     }
   ]
 }

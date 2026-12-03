@@ -121,3 +121,14 @@ export function aralikCoz(baslik: string | null, boyut: number): { bas: number; 
   if (bas >= boyut || !Number.isSafeInteger(bas) || !Number.isSafeInteger(son)) return "gecersiz";
   return { bas, son };
 }
+
+/** Kalıcı silinen kayıtların medya dosyaları (işlemden sonra). Silinemeyeni günlük bakım artakalan olarak siler. */
+export function medyaDosyalariniSil(yollar: string[]): void {
+  for (const yol of yollar) {
+    try {
+      fs.rmSync(medyaTamYolu(yol), { force: true });
+    } catch {
+      // geçersiz yol ya da erişim hatası: bakım temizler
+    }
+  }
+}

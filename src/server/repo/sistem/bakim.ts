@@ -1,10 +1,13 @@
 // Zamanlanmış bakım işleri (npm run cleanup) ve uygulama başlangıcı. Kiracılar arası çalışır;
 // HTTP'den çağrılmaz.
 import { and, eq, inArray, isNotNull, lt, sql } from "drizzle-orm";
-import { PLACES_KONUM_SAKLAMA_GUN, YARIM_KALDI_MESAJI } from "@/lib/sabitler";
+import { COP_KUTUSU_GUN, PLACES_KONUM_SAKLAMA_GUN, YARIM_KALDI_MESAJI } from "@/lib/sabitler";
+import { DENETIM_KAYIT_KALICI_SILME } from "@/lib/denetim";
+import { kayitlariKaliciSilTx } from "./kalici-silme";
 import { db } from "../../db";
 import { VARSAYILAN_MESAJ_SAKLAMA_GUN } from "@/lib/gelen-kutusu";
 import {
+  denetimKayitlari,
   gelenKutusuSurumu,
   iceAktarmalar,
   iletiAyarlari,
@@ -121,7 +124,36 @@ export function temizlikYap(simdi = new Date()) {
     // 8) Gelen kutusu otomatik kapatma (ileti_ayarlari.otomatik_kapatma_gun; null = kapalı).
     const kapatilanSohbet = sessizSohbetleriKapat(simdi, tx);
 
-    return { silinenKonum, temizlenenMerkez, silinenKayit, silinenDavet, kapatilanIceAktarma, silinenGelenKimlik, bosaltilanMesaj, kapatilanSohbet };
+    // 9) Çöp kutusu: COP_KUTUSU_GUN günden eski kayıtlar kalıcı silinir (sohbetler, medya satırları, notlar, olaylar;
+    //    kampanya sayıları için iz kalır). RET / engelli kaydın adresleri engel listesinde kimliksiz kalır. Dosyaları
+    //    günlük medya bakımı artakalan olarak siler.
+    let kaliciSilinen = 0;
+    const copSiniri = new Date(simdi.getTime() - COP_KUTUSU_GUN * GUN_MS);
+    const copteki = tx
+      .select({ id: leads.id, tenantId: leads.tenantId })
+      .from(leads)
+      .where(and(eq(leads.kaliciSilindi, false), lt(leads.silindiTarihi, copSiniri)))
+      .all();
+    const kiraciya = new Map<string, string[]>();
+    for (const k of copteki) kiraciya.set(k.tenantId, [...(kiraciya.get(k.tenantId) ?? []), k.id]);
+    for (const [tenantId, idler] of kiraciya) {
+      const n = kayitlariKaliciSilTx(tx, tenantId, idler, "ret", simdi);
+      kaliciSilinen += n.silinen;
+      tx.insert(denetimKayitlari)
+        .values({
+          id: crypto.randomUUID(),
+          tenantId,
+          kullaniciId: null,
+          kullaniciAdi: "Günlük bakım",
+          olay: DENETIM_KAYIT_KALICI_SILME,
+          deger: String(n.silinen),
+          aciklama: `Çöp kutusunda ${COP_KUTUSU_GUN} günü dolan ${n.silinen} kayıt kalıcı silindi (${n.engeldeKalan} kaydın numarası engel listesinde kaldı).`,
+          tarih: simdi,
+        })
+        .run();
+    }
+
+    return { silinenKonum, temizlenenMerkez, silinenKayit, silinenDavet, kapatilanIceAktarma, silinenGelenKimlik, bosaltilanMesaj, kapatilanSohbet, kaliciSilinen };
   });
 }
 

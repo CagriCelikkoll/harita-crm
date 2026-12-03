@@ -34,6 +34,8 @@ const BEYAZ_LISTE: Record<string, string[]> = {
     // 0031, kaynak 'yonlendirme': "Yönlendirme — <yönlendiren>" ve yönlendiren sohbet (kullanıcı verisi, Places değil)
     "kaynak_ayrintisi", "yonlendiren_sohbet_id",
     "olusturma_tarihi", "guncelleme_tarihi",
+    "silindi_tarihi", // 0036: çöp kutusu (yumuşak silme); Places içeriği değil
+    "kalici_silindi", // 0037: kalıcı silinmiş kaydın izi (kişisel alanlar boş)
   ],
   lead_events: ["id", "tenant_id", "lead_id", "tur", "aciklama", "kullanici_id", "sistem", "tarih"],
   // Kalem sütunları yalnızca birim sayacıdır (Places içeriği değil).
@@ -135,10 +137,13 @@ const BEYAZ_LISTE: Record<string, string[]> = {
   // satirlar: içe aktarılan dosyanın satırları (kullanıcı verisi), geçici; tamamlanınca/süresi dolunca silinir.
   ice_aktarmalar: [
     "id", "tenant_id", "kullanici_id", "dosya_adi", "durum", "satirlar", "eslem", "toplam", "eklenen", "guncellenen",
-    "hatali", "cakisan", "engelli", "beyan_onay_tarihi", "beyan_surumu", "olusturma_tarihi", "tamamlanma_tarihi",
+    "hatali", "cakisan", "atlanan", "engelli", "beyan_onay_tarihi", "beyan_surumu", "olusturma_tarihi", "tamamlanma_tarihi",
     // bicim: genel | google; birlesen: Google dosyasında telefona göre birleşen satır sayısı.
     "bicim", "birlesen",
+    "geri_alma_tarihi", // 0037
   ],
+  // Parti izi (0036): eklenen kayıt ve güncellenen alanların önceki değerleri. Dosya içeriğinin tamamı değil.
+  ice_aktarma_degisiklikleri: ["id", "tenant_id", "ice_aktarma_id", "lead_id", "tur", "onceki", "yazilan"],
 };
 
 // Places'tan gelebilecek içeriği çağrıştıran sütun adları.

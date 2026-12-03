@@ -9,7 +9,7 @@ export const EslemVeSecenekler = z
     eslem: z.partialRecord(z.enum(ICE_AKTARMA_ALANLARI), z.number().int().min(0).max(49)),
     secenekler: z
       .object({
-        cakisma: z.enum(["atla", "bos_doldur"]),
+        cakisma: z.enum(["atla", "bos_doldur", "dosya_oncelikli"]),
         // Varsayılan yok: alıcı türü sütunu eşlenmemişse kullanıcı tüm dosya için seçer (null ise önizleme reddedilir).
         varsayilanAliciTuru: z.enum(ALICI_TURLERI).nullable(),
         // "Diğer" açıklama ister: içe aktarmada seçilemez (toplu işlemde ve kayıt panelinde notla).

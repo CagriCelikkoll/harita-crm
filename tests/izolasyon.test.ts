@@ -22,6 +22,8 @@ import * as saglayicilar from "@/server/repo/saglayicilar";
 import * as whatsapp from "@/server/repo/whatsapp-listesi";
 import * as whatsappKisileri from "@/server/repo/whatsapp-kisileri";
 import * as iceAktarmalar from "@/server/repo/ice-aktarmalar";
+import * as mukerrer from "@/server/repo/mukerrer";
+import * as copKutusu from "@/server/repo/cop-kutusu";
 import * as waBaglantilari from "@/server/repo/whatsapp-baglantilari";
 import * as waSablonlari from "@/server/repo/whatsapp-sablonlari";
 import * as waGelen from "@/server/repo/whatsapp-gelen";
@@ -347,6 +349,14 @@ const kayitTestleri: Record<keyof typeof kayitlar, () => void> = {
   telefonlaKayitlar: () => {
     expect(kayitlar.telefonlaKayitlar(A, ["905334445566"])).toEqual([]);
     expect(kayitlar.telefonlaKayitlar(B, ["905334445566"]).map((k) => k.id)).toEqual([bKisi.id]);
+  },
+  topluSecimIdleri: () => {
+    expect(kayitlar.topluSecimIdleri(A, { idler: [bKayit.id, bKisi.id] })).toEqual([]);
+    expect(kayitlar.topluSecimIdleri(A, { filtre: {} })).not.toContain(bKayit.id);
+  },
+  telefonlaKayitAyrintilari: () => {
+    expect(kayitlar.telefonlaKayitAyrintilari(A, ["905334445566"])).toEqual([]);
+    expect(kayitlar.telefonlaKayitAyrintilari(B, ["905334445566"]).map((k) => k.id)).toEqual([bKisi.id]);
   },
   incelemeAyarla: () => {
     expect(kayitlar.incelemeAyarla(A, [bKayit.id, bKisi.id], "ilgilenmiyor")).toBe(0);
@@ -775,7 +785,7 @@ const whatsappKisiTestleri: Record<keyof typeof whatsappKisileri, () => void> = 
     expect(kayitlar.kayitGetir(A, id)?.tenantId).toBe(A.tenantId);
     expect(kayitlar.kayitGetir(B, id)).toBeNull();
     expect(whatsappKisileri.bsuidIleBul(B, B_BSUID)).toBe(bKisi.id);
-    kayitlar.kayitSil(A, id);
+    copKutusu.kisiyiTamamenSil(A, id, { engeldeKalsin: false }); // BSUID de silinsin (sonraki test aynı BSUID ile)
   },
   reklamKisisiOlustur: () => {
     // Kişi her zaman çağıranın kiracısında; B'nin BSUID'i A'da ayrı kişi olabilir (BSUID işletmeye özel).
@@ -790,7 +800,7 @@ const whatsappKisiTestleri: Record<keyof typeof whatsappKisileri, () => void> = 
     expect(kayitlar.kayitGetir(A, id)?.tenantId).toBe(A.tenantId);
     expect(kayitlar.kayitGetir(B, id)).toBeNull();
     expect(whatsappKisileri.bsuidIleBul(B, B_BSUID)).toBe(bKisi.id);
-    kayitlar.kayitSil(A, id);
+    copKutusu.kisiyiTamamenSil(A, id, { engeldeKalsin: false });
   },
   whatsappYokIsaretle: () => {
     expect(whatsappKisileri.whatsappYokIsaretle(A, bKisi.id)).toBe(false);
@@ -802,7 +812,35 @@ const whatsappKisiTestleri: Record<keyof typeof whatsappKisileri, () => void> = 
   },
 };
 
+/** B için tamamlanmış bir içe aktarma partisi (geri alma / geçmiş testleri); test sonunda silinir. */
+function bTamamlanmisParti(fn: (id: string) => void) {
+  const o = iceAktarmalar.iceAktarmaOlustur(B, { dosyaAdi: "b-parti.csv", satirlar: [["x"]] });
+  db.$client.prepare("update ice_aktarmalar set durum = 'tamamlandi' where id = ?").run(o.id);
+  try {
+    fn(o.id);
+  } finally {
+    db.$client.prepare("delete from ice_aktarmalar where id = ?").run(o.id);
+  }
+}
+
 const iceAktarmaTestleri: Record<keyof typeof iceAktarmalar, () => void> = {
+  iceAktarmaGecmisi: () => {
+    bTamamlanmisParti((id) => {
+      expect(iceAktarmalar.iceAktarmaGecmisi(A).map((g) => g.id)).not.toContain(id);
+      expect(iceAktarmalar.iceAktarmaGecmisi(B).map((g) => g.id)).toContain(id);
+    });
+  },
+  iceAktarmaGeriAlmaEtkisi: () => {
+    bTamamlanmisParti((id) => {
+      expect(iceAktarmalar.iceAktarmaGeriAlmaEtkisi(A, id)).toBeNull();
+    });
+  },
+  iceAktarmaGeriAl: () => {
+    bTamamlanmisParti((id) => {
+      expect(iceAktarmalar.iceAktarmaGeriAl(A, id)).toBeNull();
+      expect(iceAktarmalar.iceAktarmaGeriAlmaEtkisi(B, id)?.geriAlindi).toBe(false);
+    });
+  },
   iceAktarmaOlustur: () => {
     const o = iceAktarmalar.iceAktarmaOlustur(A, { dosyaAdi: "a.csv", satirlar: [["x"], ["y"]] });
     expect(o.tenantId).toBe(A.tenantId);
@@ -819,8 +857,15 @@ const iceAktarmaTestleri: Record<keyof typeof iceAktarmalar, () => void> = {
     const plan = {
       eslem: { telefon: 0 },
       yeniler: [{ kisi: { kaynak: "ice_aktarma" as const, ekTelefon: "0533 111 11 11" }, izin: null }],
-      doldurmalar: [{ leadId: bKisi.id, alanlar: { yetkiliAdi: "ele geçirildi" }, izin: null }],
-      sayilar: { hatali: 0, cakisan: 0, engelli: 0 },
+      doldurmalar: [
+        {
+          leadId: bKisi.id,
+          mod: "dosya_oncelikli" as const,
+          gelen: { isletmeAdi: null, yetkiliAdi: "ele geçirildi", eposta: null, notlar: null, etiketler: [] },
+          izin: null,
+        },
+      ],
+      sayilar: { hatali: 0, cakisan: 0, engelli: 0, atlanan: 0 },
       beyanOnaylandi: false,
     };
     expect(iceAktarmalar.iceAktarmaUygula(A, bIceAktarma.id, plan)).toBeNull();
@@ -1102,7 +1147,76 @@ const kampanyaGorselTestleri: Record<keyof typeof kampanyaGorselleri, () => void
   },
 };
 
+/** B için çöp kutusunda bir kayıt; test sonunda iz bırakmadan silinir (kayıt ve denetim satırları). */
+function bCoptekiKayit(telefon: string, fn: (id: string) => void) {
+  const [k] = kayitlar.kisileriEkle(B, [{ kaynak: "elle", ekTelefon: telefon }], "test");
+  kayitlar.kayitSil(B, k.id);
+  try {
+    fn(k.id);
+  } finally {
+    db.$client.prepare("delete from leads where id = ?").run(k.id);
+    db.$client
+      .prepare("delete from denetim_kayitlari where tenant_id = ? and olay in ('kayit_cop', 'kayit_kalici_silme')")
+      .run(B.tenantId);
+  }
+}
+
+const copKutusuTestleri: Record<keyof typeof copKutusu, () => void> = {
+  silmeEtkisi: () => {
+    expect(copKutusu.silmeEtkisi(A, [bKayit.id, bKisi.id])).toEqual({ kayit: 0, kampanyali: 0, sohbetli: 0, retli: 0 });
+  },
+  kayitlariCopeTasi: () => {
+    expect(copKutusu.kayitlariCopeTasi(A, [bKayit.id, bKisi.id])).toBe(0);
+  },
+  copKutusu: () => {
+    // B'nin çöpteki kaydı A'nın çöp kutusunda görünmez.
+    bCoptekiKayit("0533 999 00 01", (id) => {
+      expect(copKutusu.copKutusu(A).kayitlar.map((x) => x.id)).not.toContain(id);
+      expect(copKutusu.copKutusu(B).kayitlar.map((x) => x.id)).toContain(id);
+    });
+  },
+  copGeriYukle: () => {
+    bCoptekiKayit("0533 999 00 02", (id) => {
+      expect(copKutusu.copGeriYukle(A, [id])).toBe(0);
+      expect(copKutusu.kayitSilmeDurumu(B, id)).toBe("cop");
+    });
+  },
+  copKaliciSil: () => {
+    bCoptekiKayit("0533 999 00 03", (id) => {
+      expect(copKutusu.copKaliciSil(A, [id]).silinen).toBe(0);
+      expect(copKutusu.kayitSilmeDurumu(B, id)).toBe("cop");
+    });
+  },
+  kisiyiTamamenSil: () => {
+    expect(copKutusu.kisiyiTamamenSil(A, bKisi.id, { engeldeKalsin: true })).toBeNull();
+    expect(kayitlar.kayitGetir(B, bKisi.id)).toEqual(bKisi);
+  },
+  kayitSilmeDurumu: () => {
+    expect(copKutusu.kayitSilmeDurumu(A, bKayit.id)).toBeNull();
+    expect(copKutusu.kayitSilmeDurumu(B, bKayit.id)).toBe("aktif");
+  },
+};
+
+const mukerrerTestleri: Record<keyof typeof mukerrer, () => void> = {
+  mukerrerGruplari: () => {
+    // A'da B'nin kişisiyle aynı numara: B'nin kaydı A'nın grubuna girmez.
+    const [k] = kayitlar.kisileriEkle(A, [{ kaynak: "elle", ekTelefon: "0533 444 55 66" }], "test");
+    expect(mukerrer.mukerrerGruplari(A).gruplar.flatMap((g) => g.kayitlar.map((x) => x.id))).not.toContain(bKisi.id);
+    kayitlar.kayitSil(A, k.id);
+  },
+  mukerrerBirlestir: () => {
+    const [k] = kayitlar.kisileriEkle(A, [{ kaynak: "elle", ekTelefon: "0533 444 55 66" }], "test");
+    expect(mukerrer.mukerrerBirlestir(A, { anaId: bKisi.id })).toEqual({ grup: 0, cop: 0 });
+    expect(mukerrer.mukerrerBirlestir(A, { anaId: k.id, alanlar: { yetkiliAdi: bKisi.id } })).toEqual({ grup: 0, cop: 0 });
+    expect(mukerrer.mukerrerBirlestir(A, { tumu: true }).cop).toBe(0);
+    expect(kayitlar.kayitGetir(B, bKisi.id)).toEqual(bKisi);
+    kayitlar.kayitSil(A, k.id);
+  },
+};
+
 const MODULLER = {
+  mukerrer: [mukerrer, mukerrerTestleri],
+  "cop-kutusu": [copKutusu, copKutusuTestleri],
   "kampanya-gorselleri": [kampanyaGorselleri, kampanyaGorselTestleri],
   denetim: [denetim, denetimTestleri],
   taramalar: [taramalar, taramaTestleri],

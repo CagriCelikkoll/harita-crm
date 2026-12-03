@@ -132,6 +132,9 @@ export const KAYIT_KAMPANYA_DURUM_ADLARI: Record<KayitKampanyaDurumu, string> = 
 export const KAYIT_ETIKET_AZAMI = 20;
 /** Bir toplu işlemde en fazla kayıt (sayfa seçimi ve "filtreye uyan tümü" dahil); fazlası için filtre daraltılır. */
 export const TOPLU_ISLEM_AZAMI = 500;
+
+/** Çöp kutusundaki kayıt bu kadar gün sonra günlük bakımda kalıcı silinir. */
+export const COP_KUTUSU_GUN = 30;
 export const TOPLU_ISLEM_SINIRI_METNI = `Toplu işlem en fazla ${TOPLU_ISLEM_AZAMI} kayıtta yapılabilir; filtreyi daraltın ya da daha az kayıt seçin.`;
 /**
  * Toplu işlemde kaydın atlanma nedenleri: zaten aynı, RET vermiş (ileti reddi ya da WhatsApp reddi), engel listesinde,
