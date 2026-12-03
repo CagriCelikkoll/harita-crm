@@ -70,6 +70,11 @@ export function topluGetirTahmini(adet: number): number {
   return Math.min(TOPLU_GETIR_AZAMI, Math.max(0, Math.floor(adet))) * PLACES_BIRIMLERI.placeDetailsPro;
 }
 
+/** Görüşme penceresinde Google'dan telefon (Place Details Enterprise). En fazla 20 kayıt; tahmin bu kadarı karşılamalı. */
+export function telefonGetirTahmini(adet: number): number {
+  return Math.min(TOPLU_GETIR_AZAMI, Math.max(0, Math.floor(adet))) * PLACES_BIRIMLERI.placeDetailsEnterprise;
+}
+
 export const PLACES_ISLEMLERI: { islem: string; sku: PlacesSku }[] = [
   { islem: "Bölge taraması, dairenin içindeki alanlar (sayfa başına)", sku: "textSearchIdsOnly" },
   { islem: "Bölge taraması, dairenin sınırındaki alanlar (sayfa başına)", sku: "textSearchPro" },
@@ -78,5 +83,6 @@ export const PLACES_ISLEMLERI: { islem: string; sku: PlacesSku }[] = [
   { islem: "Kayıt listesinde / incelemede istenince gösterilen bir satır (ad + adres)", sku: "placeDetailsPro" },
   { islem: "Kayıt detayı (telefon, web sitesi, puan)", sku: "placeDetailsEnterprise" },
   { islem: "SMS / WhatsApp: kayıtta telefon yoksa gönderim anında telefon", sku: "placeDetailsEnterprise" },
+  { islem: "Görüşme sonucu: Google'dan numara (yalnızca pencerede; kayda yazılmaz)", sku: "placeDetailsEnterprise" },
   { islem: "Bölge tara ekranında haritanın her açılışı", sku: "dynamicMaps" },
 ];

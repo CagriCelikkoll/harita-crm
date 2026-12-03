@@ -280,6 +280,15 @@ const kayitTestleri: Record<keyof typeof kayitlar, () => void> = {
     expect(kayitlar.kayitGetir(B, bKayit.id)).toEqual(bKayit);
     expect(olaylar.olaylariListele(B, bKayit.id)).toHaveLength(olaySayisi);
   },
+  gorusmeOnayiKaydet: () => {
+    const olaySayisi = olaylar.olaylariListele(B, bKayit.id).length;
+    expect(
+      kayitlar.gorusmeOnayiKaydet(A, [{ id: bKayit.id, telefon: "0532 111 22 33", onay: true }], true),
+    ).toMatchObject({ istenen: 1, kaydedilen: 0, atlanan: 1 });
+    expect(kayitlar.kayitGetir(B, bKayit.id)).toEqual(bKayit);
+    expect(olaylar.olaylariListele(B, bKayit.id)).toHaveLength(olaySayisi);
+    expect(whatsappKisileri.whatsappKisisiGetir(B, bKayit.id)?.izin ?? "yok").not.toBe("var");
+  },
   kayitSil: () => {
     expect(kayitlar.kayitSil(A, bKayit.id)).toBe(false);
     expect(kayitlar.kayitGetir(B, bKayit.id)).not.toBeNull();

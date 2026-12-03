@@ -30,6 +30,8 @@ export type TabloSatiri = {
   /** Kullanıcının girdiği işletme adı (Places adı değil). */
   isletmeAdi: string | null;
   yetkiliAdi: string | null;
+  /** Kullanıcının yazdığı telefon (Places telefonu değil). Görüşme penceresi alanı bununla açılır. */
+  ekTelefon: string | null;
   guncellemeTarihi: string;
   kaynak: KayitKaynagi;
   inceleme: IncelemeDurumu;

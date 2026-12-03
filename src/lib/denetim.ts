@@ -36,6 +36,7 @@ const TOPLU_ISLEM_ADLARI: Record<string, string> = {
   etiket_kaldir: "Etiket kaldır",
   alici_turu: "Alıcı türünü değiştir",
   whatsapp_izni: "WhatsApp iznini kaydet",
+  gorusme_onayi: "Görüşme sonucu: WhatsApp onayı",
 };
 
 export type TopluDenetimOzeti = {
@@ -60,7 +61,7 @@ export type TopluDenetimOzeti = {
 export function topluDenetimOzeti(deger: string | null, aciklama: string | null): TopluDenetimOzeti {
   const m = aciklama?.match(/^Toplu işlem \((.+?)\): (.+?)\. (\d+) kayıt, (\d+) değişti/);
   const ayrinti = m?.[2] ?? null;
-  const whatsapp = deger === "whatsapp_izni";
+  const whatsapp = deger === "whatsapp_izni" || deger === "gorusme_onayi";
   return {
     islem: TOPLU_ISLEM_ADLARI[deger ?? ""] ?? deger ?? "—",
     secim: m?.[1] ?? null,

@@ -187,9 +187,11 @@ describe("arayüzde birim ve tıklama başı maliyet yok", () => {
         const tam = path.join(klasor, g.name);
         return g.isDirectory() ? tara(tam) : g.name.endsWith(".tsx") ? [tam] : [];
       });
+    // Tarama ve görüşme penceresi, Google çağrısından önce tahmini gösterir (N × birim).
     const istisna = (d: string) =>
       d.replaceAll("\\", "/").endsWith("src/app/(app)/tarama/tarama-paneli.tsx") ||
-      d.replaceAll("\\", "/").endsWith("src/app/(app)/tarama/sonuc-izgarasi.tsx");
+      d.replaceAll("\\", "/").endsWith("src/app/(app)/tarama/sonuc-izgarasi.tsx") ||
+      d.replaceAll("\\", "/").endsWith("src/app/(app)/kayitlar/gorusme-penceresi.tsx");
     const ihlaller = [...tara(path.join(KOK, "src/app")), ...tara(path.join(KOK, "src/components"))]
       .filter((d) => !istisna(d))
       .flatMap((d) =>

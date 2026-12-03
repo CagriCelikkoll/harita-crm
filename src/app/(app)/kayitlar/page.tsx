@@ -71,6 +71,7 @@ export default async function KayitlarSayfasi({ searchParams }: PageProps<"/kayi
     etiketler: k.etiketler,
     isletmeAdi: k.isletmeAdi,
     yetkiliAdi: k.yetkiliAdi,
+    ekTelefon: k.ekTelefon,
     guncellemeTarihi: k.guncellemeTarihi.toISOString(),
     kaynak: k.kaynak,
     inceleme: k.inceleme,
@@ -310,6 +311,7 @@ export default async function KayitlarSayfasi({ searchParams }: PageProps<"/kayi
         sira={filtre.sira ?? KAYIT_SIRALARI[0]}
         boyut={filtre.boyut ?? KAYIT_SAYFA_BOYUTLARI[0]}
         etiketler={etiketler}
+        kotaKalan={kota.kalan}
         bosListe={suzgecSayisi > 0 || filtre.arama ? { temizAdres: adres(kayitSorgusu({ grup: filtre.grup, sira: filtre.sira, boyut: filtre.boyut })) } : null}
       />
     </>

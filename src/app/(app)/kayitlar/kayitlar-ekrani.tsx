@@ -21,7 +21,7 @@ import {
 import type { KayitDto } from "@/server/servisler/kayit-dto";
 import { DetayPaneli } from "./detay-paneli";
 import { KayitTablosu, type TabloSatiri } from "./kayit-tablosu";
-import { topluOzetMetni, TopluIslemCubugu } from "./toplu-islem";
+import { TopluIslemCubugu } from "./toplu-islem";
 
 export function KayitlarEkrani(props: {
   satirlar: TabloSatiri[];
@@ -41,6 +41,8 @@ export function KayitlarEkrani(props: {
   sira: KayitSirasi;
   boyut: KayitSayfaBoyutu;
   etiketler: string[];
+  /** Aylık Places kotasından kalan birim (görüşme penceresindeki getirme tahmini). */
+  kotaKalan: number;
   /** Süzgeç ya da arama etkinken boş liste: "Süzgeçleri temizle" bağlantısı (yoksa null: yeni kayıt önerisi). */
   bosListe?: { temizAdres: string } | null;
 }) {
@@ -164,11 +166,13 @@ export function KayitlarEkrani(props: {
               tumunuOner={!tumFiltre && toplam > seciliIdler.size && satirlar.every((s) => seciliIdler.has(s.id))}
               toplam={toplam}
               etiketler={props.etiketler}
+              kayitlar={tumFiltre ? [] : satirlar.filter((s) => seciliIdler.has(s.id))}
+              kotaKalan={props.kotaKalan}
               secim={tumFiltre ? { tur: "filtre", sorgu: props.filtreSorgusu, beklenenToplam: toplam } : { tur: "idler", idler: [...seciliIdler] }}
               onTumFiltreSec={() => setTumFiltre(true)}
               onTemizle={secimiTemizle}
-              onTamam={(sonuc) => {
-                setOzet(topluOzetMetni(sonuc));
+              onTamam={(metin) => {
+                setOzet(metin);
                 secimiTemizle();
                 router.refresh();
               }}

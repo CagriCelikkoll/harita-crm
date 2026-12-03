@@ -27,12 +27,17 @@ import { denetimKayitlari, engelListesi, leadEvents, leads, messageQueue, scans,
 import { telefonNormallestir } from "../messaging/adres";
 import {
   ALICI_TURU_ADLARI,
+  GORUSME_ONAY_AZAMI,
+  GORUSME_ONAY_BEYANI,
+  GORUSME_ONAY_KAYNAGI,
+  GORUSME_ONAY_SINIRI_METNI,
   WHATSAPP_IZIN_KAYNAK_ADLARI,
   WHATSAPP_TOPLU_IZIN_BEYANI,
   type AliciTuru,
   type TOPLU_IZIN_KAYNAKLARI,
   type WhatsappIzni,
 } from "@/lib/mesajlasma";
+import type { GorusmeOnaySatiri, GorusmeOnaySonucu } from "@/lib/gorusme-onay";
 import { WHATSAPP_YOK_GUN } from "../messaging/alici-kurallari";
 import { KayitKuraliHatasi, likeKacir, TopluSecimDegistiHatasi, yoneticiOlmali, type TenantContext } from "./baglam";
 import { engelliKayitlar, retliKayitAdresleriniEngelle } from "./engel-listesi";
@@ -918,3 +923,131 @@ export function kayitlariTopluGuncelle(ctx: TenantContext, secim: TopluSecim, is
 
 /** Toplu işlem önizlemesinin transaction'ı geri almak için fırlattığı iç sinyal (dışarı çıkmaz). */
 class TopluOnizlemeGeriAlindi extends Error {}
+
+/**
+ * Görüşme sonucu: WhatsApp onayı. Yalnızca yönetici. En fazla GORUSME_ONAY_AZAMI kayıt; beyan zorunlu
+ * (GORUSME_ONAY_BEYANI). Yalnızca `onay` işaretli satırlar yazılır: numara kaydın telefon alanına
+ * (kullanıcının düzelttiği ya da yazdığı metin), WhatsApp izni 'var', kaynak GORUSME_ONAY_KAYNAGI, tarih ve
+ * kaydeden kullanıcı. İşaretsiz satırın telefonu yok sayılır (Google'dan doldurulmuş olsa da). RET (ileti ya da
+ * WhatsApp) ve engel listesindeki kayıtlar pasiftir: onay gönderilse de dokunulmaz. 'ret' satırı güncellenmez;
+ * İYS beyanına ve engel listesine dokunulmaz. Her yazılan kayda olay, işleme denetim kaydı (özet ve sayı).
+ */
+export function gorusmeOnayiKaydet(ctx: TenantContext, satirlar: GorusmeOnaySatiri[], beyan: boolean): GorusmeOnaySonucu {
+  yoneticiOlmali(ctx);
+  const benzersiz = new Map<string, GorusmeOnaySatiri>();
+  for (const s of satirlar) if (!benzersiz.has(s.id)) benzersiz.set(s.id, s);
+  if (benzersiz.size > GORUSME_ONAY_AZAMI) throw new KayitKuraliHatasi(GORUSME_ONAY_SINIRI_METNI, 400);
+  if (benzersiz.size === 0) throw new KayitKuraliHatasi("Kayıt seçin.", 400);
+  if (beyan !== true) throw new KayitKuraliHatasi("Görüşme sonucu için beyan onay kutusunu işaretleyin.", 400);
+
+  return db.transaction((tx) => {
+    const idler = [...benzersiz.keys()];
+    const bulunan = tx
+      .select({
+        id: leads.id,
+        eposta: leads.eposta,
+        ekTelefon: leads.ekTelefon,
+        iletiIzni: leads.iletiIzni,
+      })
+      .from(leads)
+      .where(and(eq(leads.tenantId, ctx.tenantId), inArray(leads.id, idler)))
+      .all();
+    const waIzinleri = new Map<string, WhatsappIzni>();
+    if (bulunan.length) {
+      for (const w of tx
+        .select({ leadId: whatsappKisileri.leadId, izin: whatsappKisileri.izin })
+        .from(whatsappKisileri)
+        .where(and(eq(whatsappKisileri.tenantId, ctx.tenantId), inArray(whatsappKisileri.leadId, bulunan.map((h) => h.id))))
+        .all()) {
+        waIzinleri.set(w.leadId, w.izin);
+      }
+    }
+    const engelli = new Set<string>();
+    if (bulunan.length) {
+      for (const e of tx
+        .selectDistinct({ leadId: engelListesi.leadId })
+        .from(engelListesi)
+        .where(and(eq(engelListesi.tenantId, ctx.tenantId), inArray(engelListesi.leadId, bulunan.map((h) => h.id))))
+        .all()) {
+        if (e.leadId) engelli.add(e.leadId);
+      }
+      for (const id of engelliKayitlar(ctx, bulunan)) engelli.add(id);
+    }
+
+    const yazilacak: { id: string; telefon: string; normal: string }[] = [];
+    for (const s of benzersiz.values()) {
+      const h = bulunan.find((x) => x.id === s.id);
+      if (!h || !s.onay) continue;
+      if (h.iletiIzni === "ret" || waIzinleri.get(h.id) === "ret" || engelli.has(h.id)) continue;
+      const normal = telefonNormallestir(s.telefon);
+      if (!normal) throw new KayitKuraliHatasi("Onay verilen her kayıtta geçerli bir telefon numarası olmalı.", 400);
+      yazilacak.push({ id: h.id, telefon: s.telefon.trim(), normal });
+    }
+
+    const simdi = new Date();
+    const olaylar: { leadId: string }[] = [];
+    const kaynakAdi = WHATSAPP_IZIN_KAYNAK_ADLARI[GORUSME_ONAY_KAYNAGI];
+    for (const y of yazilacak) {
+      const kosul = and(eq(leads.id, y.id), eq(leads.tenantId, ctx.tenantId));
+      const alanlar = {
+        izin: "var" as const,
+        izinTarihi: simdi,
+        izinKaynagi: GORUSME_ONAY_KAYNAGI,
+        izinIceAktarmaId: null,
+        izinKaydedenId: ctx.userId || null,
+        guncellemeTarihi: simdi,
+      };
+      // Önce izin: 'ret' satırı koşulla yazılmaz, telefona da dokunulmaz.
+      const yazilan = tx
+        .insert(whatsappKisileri)
+        .values({ tenantId: ctx.tenantId, leadId: y.id, ...alanlar })
+        .onConflictDoUpdate({
+          target: [whatsappKisileri.tenantId, whatsappKisileri.leadId],
+          set: alanlar,
+          setWhere: sql`${whatsappKisileri.izin} <> 'ret'`,
+        })
+        .returning({ leadId: whatsappKisileri.leadId })
+        .get();
+      if (!yazilan) continue;
+      tx.update(leads).set({ ekTelefon: y.telefon, telefonE164: y.normal, guncellemeTarihi: simdi }).where(kosul).run();
+      olaylar.push({ leadId: y.id });
+    }
+
+    if (olaylar.length) {
+      tx.insert(leadEvents)
+        .values(
+          olaylar.map((o) => ({
+            id: crypto.randomUUID(),
+            tenantId: ctx.tenantId,
+            leadId: o.leadId,
+            tur: "izin" as const,
+            aciklama: `Toplu işlem: görüşme sonucu kaydedildi; numara yazıldı; WhatsApp izni var (${kaynakAdi})`,
+            kullaniciId: ctx.userId || null,
+            sistem: true,
+          })),
+        )
+        .run();
+    }
+
+    const sonuc: GorusmeOnaySonucu = {
+      istenen: benzersiz.size,
+      kaydedilen: olaylar.length,
+      atlanan: benzersiz.size - olaylar.length,
+    };
+    tx.insert(denetimKayitlari)
+      .values({
+        id: crypto.randomUUID(),
+        tenantId: ctx.tenantId,
+        kullaniciId: ctx.userId || null,
+        kullaniciAdi: tx.select({ ad: user.name }).from(user).where(eq(user.id, ctx.userId)).get()?.ad ?? null,
+        olay: DENETIM_TOPLU_KAYIT,
+        deger: "gorusme_onayi",
+        aciklama: `Toplu işlem (seçilen kayıtlar): Görüşme sonucu: WhatsApp onayı; kaynak: ${kaynakAdi}. ${sonuc.istenen} kayıt, ${
+          sonuc.kaydedilen
+        } değişti. İzin kaydedilen kişi sayısı: ${sonuc.kaydedilen}. Onaylanan beyan: "${GORUSME_ONAY_BEYANI}"`,
+        tarih: simdi,
+      })
+      .run();
+    return sonuc;
+  });
+}

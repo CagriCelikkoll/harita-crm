@@ -83,6 +83,7 @@ describe("Kayıtlar tablosu", () => {
     etiketler: [],
     isletmeAdi: null,
     yetkiliAdi: null,
+    ekTelefon: null,
     guncellemeTarihi: "2026-11-25T10:00:00.000Z",
     kaynak: "google" as const,
     inceleme: "ilgileniyor" as const,

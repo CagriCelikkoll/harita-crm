@@ -1,9 +1,10 @@
 "use client";
 // Kayıtlar listesinde toplu işlem çubuğu (yalnızca yönetici görür; sunucu da 403 verir): seçili kayıt sayısı,
-// "filtreye uyan tümünü seç", işlem (etiket ekle / kaldır, alıcı türü, WhatsApp iznini kaydet) ve onay penceresi.
-// WhatsApp izninde pencerede izin kaynağı ("Diğer" ise açıklama) ve beyan onay kutusu zorunludur. En fazla
-// TOPLU_ISLEM_AZAMI kayıt: fazlası seçiliyse uyarı gösterilir, işlem başlatılamaz (sunucu da 400 verir). Sonuç özeti
-// (kaç kayıt değişti, kaçı neden atlandı) üst bileşende gösterilir. Pencere document.body'ye taşınır (ret-onayi.tsx).
+// "filtreye uyan tümünü seç", işlem (etiket ekle / kaldır, alıcı türü, WhatsApp iznini kaydet, görüşme sonucu) ve
+// onay penceresi. WhatsApp izninde pencerede izin kaynağı ("Diğer" ise açıklama) ve beyan onay kutusu zorunludur.
+// En fazla TOPLU_ISLEM_AZAMI kayıt: fazlası seçiliyse uyarı gösterilir, işlem başlatılamaz (sunucu da 400 verir).
+// Görüşme sonucu en fazla 20 seçili kayıt (filtreye uyan tümü değil). Sonuç özeti üst bileşende gösterilir.
+// Pencere document.body'ye taşınır (ret-onayi.tsx).
 import { useId, useState } from "react";
 import { DonerGosterge } from "@/components/arayuz/doner-gosterge";
 import { Diyalog } from "@/components/arayuz/diyalog";
@@ -17,19 +18,24 @@ import {
   TOPLU_IZIN_KAYNAKLARI,
   WHATSAPP_IZIN_KAYNAK_ADLARI,
   WHATSAPP_TOPLU_IZIN_BEYANI,
+  GORUSME_ONAY_AZAMI,
+  GORUSME_ONAY_SINIRI_METNI,
   type AliciTuru,
 } from "@/lib/mesajlasma";
 import { TOPLU_ATLAMA_NEDENLERI, TOPLU_ISLEM_AZAMI, TOPLU_ISLEM_SINIRI_METNI, type TopluAtlamaNedeni } from "@/lib/sabitler";
 import type { TopluSonuc } from "@/server/repo/kayitlar";
+import { GorusmePenceresi } from "./gorusme-penceresi";
+import type { TabloSatiri } from "./kayit-tablosu";
 
 export type TopluSecimGovdesi = { tur: "idler"; idler: string[] } | { tur: "filtre"; sorgu: string; beklenenToplam: number };
 
-type IslemTuru = "etiket_ekle" | "etiket_kaldir" | "alici_turu" | "whatsapp_izni";
+type IslemTuru = "etiket_ekle" | "etiket_kaldir" | "alici_turu" | "whatsapp_izni" | "gorusme_onayi";
 const ISLEM_ADLARI: Record<IslemTuru, string> = {
   etiket_ekle: "Etiket ekle",
   etiket_kaldir: "Etiket kaldır",
   alici_turu: "Alıcı türünü değiştir",
   whatsapp_izni: "WhatsApp iznini kaydet",
+  gorusme_onayi: "Görüşme sonucu gir",
 };
 type IzinKaynagi = (typeof TOPLU_IZIN_KAYNAKLARI)[number];
 
@@ -59,12 +65,14 @@ const AYNI_ADLARI: Record<IslemTuru, string> = {
   etiket_kaldir: "etiketi yok",
   alici_turu: "zaten bu türde",
   whatsapp_izni: "zaten izinli",
+  gorusme_onayi: "onay verilmedi",
 };
 const DEGISIM_ADLARI: Record<IslemTuru, (n: string) => string> = {
   etiket_ekle: (n) => `${n} kayda eklenecek`,
   etiket_kaldir: (n) => `${n} kayıttan kaldırılacak`,
   alici_turu: (n) => `${n} kaydın türü değişecek`,
   whatsapp_izni: (n) => `${n} kayda kaydedilecek`,
+  gorusme_onayi: (n) => `${n} kayda kaydedilecek`,
 };
 
 /**
@@ -89,10 +97,13 @@ export function TopluIslemCubugu(props: {
   tumunuOner: boolean;
   toplam: number;
   etiketler: string[];
+  /** Sayfada seçili satırlar (görüşme penceresi). "Filtreye uyan tümü" için boş. */
+  kayitlar: TabloSatiri[];
+  kotaKalan: number;
   secim: TopluSecimGovdesi;
   onTumFiltreSec: () => void;
   onTemizle: () => void;
-  onTamam: (sonuc: TopluSonuc) => void;
+  onTamam: (metin: string) => void;
   /** 409: filtreye uyan sayı değişti; liste yenilenir. */
   onSayiDegisti: () => void;
 }) {
@@ -107,14 +118,16 @@ export function TopluIslemCubugu(props: {
   // Onay penceresinin ön sayımı (null: istenmedi / alınamadı → yalnızca seçili sayı gösterilir).
   const [onizleme, setOnizleme] = useState<{ durum: "yukleniyor" } | { durum: "tamam"; sonuc: TopluSonuc } | null>(null);
   const [pencereAcik, setPencereAcik] = useState(false);
+  const [gorusmeAcik, setGorusmeAcik] = useState(false);
   const listeId = useId();
 
   // Sunucu ve tek kayıt düzenlemesiyle aynı biçim (trim + küçük harf).
   const temizEtiket = etiket.trim().toLowerCase();
   const sinirAsildi = props.sayi > TOPLU_ISLEM_AZAMI;
+  const gorusmeUygun = !props.tumFiltre && props.sayi > 0 && props.sayi <= GORUSME_ONAY_AZAMI;
   const hazir =
-    !sinirAsildi &&
-    (tur === "whatsapp_izni" ? true : tur === "alici_turu" ? aliciTuru !== "" : temizEtiket.length > 0 && temizEtiket.length <= 40);
+    (tur === "gorusme_onayi" ? gorusmeUygun : !sinirAsildi) &&
+    (tur === "gorusme_onayi" || tur === "whatsapp_izni" ? true : tur === "alici_turu" ? aliciTuru !== "" : temizEtiket.length > 0 && temizEtiket.length <= 40);
   // WhatsApp izni: kaynak, "Diğer" ise açıklama ve beyan onay penceresinde zorunlu.
   const izinHazir = izinKaynagi !== "" && (izinKaynagi !== "diger" || izinAciklamasi.trim().length > 0) && beyan;
   const degisecekYok = onizleme?.durum === "tamam" && onizleme.sonuc.degisen === 0;
@@ -161,7 +174,7 @@ export function TopluIslemCubugu(props: {
       setEtiket("");
       setIzinAciklamasi("");
       setBeyan(false);
-      props.onTamam(y.veri.sonuc);
+      props.onTamam(topluOzetMetni(y.veri.sonuc));
       return;
     }
     setHata(y.hata);
@@ -189,6 +202,10 @@ export function TopluIslemCubugu(props: {
           e.preventDefault();
           if (!hazir || gonderiliyor) return;
           setBeyan(false); // beyan her işlemde yeniden onaylanır
+          if (tur === "gorusme_onayi") {
+            setGorusmeAcik(true);
+            return;
+          }
           setPencereAcik(true);
           void onizlemeAl();
         }}
@@ -203,7 +220,7 @@ export function TopluIslemCubugu(props: {
             ))}
           </Secim>
         </label>
-        {tur === "whatsapp_izni" ? null : tur === "alici_turu" ? (
+        {tur === "whatsapp_izni" || tur === "gorusme_onayi" ? null : tur === "alici_turu" ? (
           <label className="etiket">
             Yeni alıcı türü
             <Secim value={aliciTuru} onChange={(e) => setAliciTuru(e.target.value as AliciTuru | "")}>
@@ -239,7 +256,20 @@ export function TopluIslemCubugu(props: {
           kayıtlı olanlara dokunulmaz. İYS beyanı değişmez. Kaynak ve beyan onay penceresinde istenir.
         </p>
       )}
-      {sinirAsildi && (
+      {tur === "gorusme_onayi" && (
+        <p className="text-xs text-soluk">
+          Her satırda numara ve “Onay verdi”. Google numarası kayda yazılmaz; yalnızca işaretlenen satırlar ve beyan ile kaydedilir.
+          RET vermiş ve engel listesindeki kayıtlar pasiftir. En fazla {GORUSME_ONAY_AZAMI} seçili kayıt.
+        </p>
+      )}
+      {tur === "gorusme_onayi" && !gorusmeUygun && (
+        <p role="alert" className="text-sm text-uyari">
+          {props.tumFiltre
+            ? "Görüşme sonucu, sayfada seçilen kayıtlarda girilir (en fazla 20). Filtreye uyan tümü için kullanılamaz."
+            : `${sayiYaz(props.sayi)} kayıt seçili. ${GORUSME_ONAY_SINIRI_METNI}`}
+        </p>
+      )}
+      {tur !== "gorusme_onayi" && sinirAsildi && (
         <p role="alert" className="text-sm text-uyari">
           {sayiYaz(props.sayi)} kayıt seçili. {TOPLU_ISLEM_SINIRI_METNI}
         </p>
@@ -309,6 +339,18 @@ export function TopluIslemCubugu(props: {
           </>
         )}
       </Diyalog>
+      {gorusmeAcik && (
+        <GorusmePenceresi
+          acik
+          kayitlar={props.kayitlar}
+          kotaKalan={props.kotaKalan}
+          onKapat={() => setGorusmeAcik(false)}
+          onTamam={(metin) => {
+            setGorusmeAcik(false);
+            props.onTamam(metin);
+          }}
+        />
+      )}
     </div>
   );
 }
