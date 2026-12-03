@@ -19,7 +19,8 @@ export async function gorusmeTelefonlariGetir(
   if (benzersiz.length === 0) throw new KayitKuraliHatasi("Kayıt seçin.", 400);
 
   const kayitlar = kayitlariGetir(ctx, benzersiz);
-  const google = kayitlar.filter((k) => k.placeId);
+  // Numarası kayıtta olan satır çağrılmaz: kota tahmini yalnız boş Google kayıtlarıdır.
+  const google = kayitlar.filter((k) => k.placeId && !k.ekTelefon?.trim());
   if (google.length > 0 && kotaDurumu(ctx).kalan < telefonGetirTahmini(google.length)) return { durum: "kota" };
 
   const canli = google.length ? await canliBilgiGetir(ctx, google.map((k) => k.placeId!), "telefon") : new Map();
@@ -27,6 +28,10 @@ export async function gorusmeTelefonlariGetir(
   for (const k of kayitlar) {
     if (!k.placeId) {
       sonuclar[k.id] = { hata: "Google kaydı değil" };
+      continue;
+    }
+    if (k.ekTelefon?.trim()) {
+      sonuclar[k.id] = { hata: "Numarası olan satır getirilmez" };
       continue;
     }
     const c = canli.get(k.placeId);

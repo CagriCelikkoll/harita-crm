@@ -24,7 +24,7 @@ import {
 import { sayfaSayisiHesapla, sayfaSinirla } from "@/lib/sayfalama";
 import { db } from "../db";
 import { denetimKayitlari, engelListesi, leadEvents, leads, messageQueue, scans, taramaSonuclari, user, whatsappKisileri, type Kayit } from "../db/schema";
-import { telefonNormallestir } from "../messaging/adres";
+import { adresOzeti, telefonNormallestir } from "../messaging/adres";
 import {
   ALICI_TURU_ADLARI,
   GORUSME_ONAY_AZAMI,
@@ -37,10 +37,10 @@ import {
   type TOPLU_IZIN_KAYNAKLARI,
   type WhatsappIzni,
 } from "@/lib/mesajlasma";
-import type { GorusmeOnaySatiri, GorusmeOnaySonucu } from "@/lib/gorusme-onay";
+import { bosGorusmeNedenleri, type GorusmeAtlamaNedeni, type GorusmeOnaySatiri, type GorusmeOnaySonucu, type GorusmeSorunu } from "@/lib/gorusme-onay";
 import { WHATSAPP_YOK_GUN } from "../messaging/alici-kurallari";
 import { KayitKuraliHatasi, likeKacir, TopluSecimDegistiHatasi, yoneticiOlmali, type TenantContext } from "./baglam";
-import { engelliKayitlar, retliKayitAdresleriniEngelle } from "./engel-listesi";
+import { engelliKayitlar, engelliOzetler, retliKayitAdresleriniEngelle } from "./engel-listesi";
 
 export type { Kayit };
 
@@ -925,15 +925,14 @@ export function kayitlariTopluGuncelle(ctx: TenantContext, secim: TopluSecim, is
 class TopluOnizlemeGeriAlindi extends Error {}
 
 /**
- * Görüşme sonucu: WhatsApp onayı. Yalnızca yönetici. En fazla GORUSME_ONAY_AZAMI kayıt; beyan zorunlu
- * (GORUSME_ONAY_BEYANI). Yalnızca `onay` işaretli satırlar yazılır: numara kaydın telefon alanına
- * (kullanıcının düzelttiği ya da yazdığı metin), WhatsApp izni 'var', kaynak GORUSME_ONAY_KAYNAGI, tarih ve
- * kaydeden kullanıcı. İşaretsiz satırın telefonu yok sayılır (Google'dan doldurulmuş olsa da). RET (ileti ya da
- * WhatsApp) ve engel listesindeki kayıtlar pasiftir: onay gönderilse de dokunulmaz. 'ret' satırı güncellenmez;
- * İYS beyanına ve engel listesine dokunulmaz. Her yazılan kayda olay, işleme denetim kaydı (özet ve sayı).
+ * Görüşme sonucu: WhatsApp onayı. Üye de yapabilir. En fazla GORUSME_ONAY_AZAMI kayıt; beyan zorunlu
+ * (GORUSME_ONAY_BEYANI). Yalnızca `onay` işaretli ve numarası geçerli satırlar yazılır: numara kaydın telefon
+ * alanına, WhatsApp izni 'var', kaynak GORUSME_ONAY_KAYNAGI, tarih ve kaydeden kullanıcı. Boş, geçersiz ya da
+ * engel listesindeki (kaydın kendisi ya da yazılacak numara) satır atlanır; işlem durmaz, nedenler döner.
+ * İşaretsiz satırın telefonu yok sayılır. RET satırı güncellenmez. İYS beyanına ve engel listesine dokunulmaz.
+ * Her yazılan kayda olay, işleme denetim kaydı.
  */
 export function gorusmeOnayiKaydet(ctx: TenantContext, satirlar: GorusmeOnaySatiri[], beyan: boolean): GorusmeOnaySonucu {
-  yoneticiOlmali(ctx);
   const benzersiz = new Map<string, GorusmeOnaySatiri>();
   for (const s of satirlar) if (!benzersiz.has(s.id)) benzersiz.set(s.id, s);
   if (benzersiz.size > GORUSME_ONAY_AZAMI) throw new KayitKuraliHatasi(GORUSME_ONAY_SINIRI_METNI, 400);
@@ -974,15 +973,40 @@ export function gorusmeOnayiKaydet(ctx: TenantContext, satirlar: GorusmeOnaySati
       for (const id of engelliKayitlar(ctx, bulunan)) engelli.add(id);
     }
 
-    const yazilacak: { id: string; telefon: string; normal: string }[] = [];
+    const nedenler = bosGorusmeNedenleri();
+    const sorunlar: GorusmeSorunu[] = [];
+    const sorunYaz = (id: string, neden: GorusmeAtlamaNedeni) => {
+      nedenler[neden]++;
+      sorunlar.push({ id, neden });
+    };
+    const adaylar: { id: string; telefon: string; normal: string }[] = [];
     for (const s of benzersiz.values()) {
       const h = bulunan.find((x) => x.id === s.id);
       if (!h || !s.onay) continue;
-      if (h.iletiIzni === "ret" || waIzinleri.get(h.id) === "ret" || engelli.has(h.id)) continue;
+      if (h.iletiIzni === "ret" || waIzinleri.get(h.id) === "ret") {
+        sorunYaz(h.id, "ret");
+        continue;
+      }
+      if (engelli.has(h.id)) {
+        sorunYaz(h.id, "engel");
+        continue;
+      }
       const normal = telefonNormallestir(s.telefon);
-      if (!normal) throw new KayitKuraliHatasi("Onay verilen her kayıtta geçerli bir telefon numarası olmalı.", 400);
-      yazilacak.push({ id: h.id, telefon: s.telefon.trim(), normal });
+      if (!s.telefon.trim() || !normal) {
+        sorunYaz(h.id, s.telefon.trim() ? "numara_gecersiz" : "numara_yok");
+        continue;
+      }
+      adaylar.push({ id: h.id, telefon: s.telefon.trim(), normal });
     }
+    const yeniEngel = engelliOzetler(
+      ctx,
+      adaylar.map((a) => adresOzeti(ctx.tenantId, "telefon", a.normal)),
+    );
+    const yazilacak = adaylar.filter((a) => {
+      if (!yeniEngel.has(adresOzeti(ctx.tenantId, "telefon", a.normal))) return true;
+      sorunYaz(a.id, "engel");
+      return false;
+    });
 
     const simdi = new Date();
     const olaylar: { leadId: string }[] = [];
@@ -1032,7 +1056,9 @@ export function gorusmeOnayiKaydet(ctx: TenantContext, satirlar: GorusmeOnaySati
     const sonuc: GorusmeOnaySonucu = {
       istenen: benzersiz.size,
       kaydedilen: olaylar.length,
-      atlanan: benzersiz.size - olaylar.length,
+      atlanan: sorunlar.length,
+      nedenler,
+      sorunlar,
     };
     tx.insert(denetimKayitlari)
       .values({

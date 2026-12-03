@@ -137,8 +137,8 @@ export const WHATSAPP_IZIN_KAYNAK_ADLARI: Record<WhatsappIzinKaynagi, string> = 
 export const WHATSAPP_TOPLU_IZIN_BEYANI =
   "Bu kişilerin işletmemizden WhatsApp mesajı almayı kabul ettiğini beyan ederim; beyanın doğruluğundan işletmemiz sorumludur.";
 
-/** Görüşme sonucu (WhatsApp onayı): seçili kayıt sınırı. Google numarası kayıt başına bir Enterprise çağrısıdır. */
-export const GORUSME_ONAY_AZAMI = 20;
+/** Görüşme sonucu (WhatsApp onayı): seçili kayıt sınırı. Pencere bunları 20'şer gösterir. */
+export const GORUSME_ONAY_AZAMI = 200;
 export const GORUSME_ONAY_SINIRI_METNI = `Görüşme sonucu en fazla ${GORUSME_ONAY_AZAMI} seçili kayıt için girilebilir.`;
 /** Kaynak `dogrudan_izin`: kişi telefonda numarayı verdi ve WhatsApp'ı kabul etti. */
 export const GORUSME_ONAY_KAYNAGI = "dogrudan_izin" as const satisfies WhatsappIzinKaynagi;

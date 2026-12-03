@@ -1,4 +1,5 @@
 // Google kullanım birimleri: ağırlıkların TEK kaynağı (sunucu ve Ayarlar ekranı buradan okur).
+import { GORUSME_ONAY_AZAMI } from "@/lib/mesajlasma";
 //
 // 1 birim = 0,001 $: bir isteğin birimi, SKU'nun 1.000 istek başına liste fiyatıdır (Text Search Pro $32 → 32 birim);
 // ücretsiz SKU'lar 0 birim. Fiyatlar Google Maps Platform fiyat listesinin ilk kademesidir (1.000 istek başına USD).
@@ -70,9 +71,9 @@ export function topluGetirTahmini(adet: number): number {
   return Math.min(TOPLU_GETIR_AZAMI, Math.max(0, Math.floor(adet))) * PLACES_BIRIMLERI.placeDetailsPro;
 }
 
-/** Görüşme penceresinde Google'dan telefon (Place Details Enterprise). En fazla 20 kayıt; tahmin bu kadarı karşılamalı. */
+/** Görüşme penceresinde Google'dan telefon (Place Details Enterprise). Yalnızca numarası boş satırlar; en fazla seçim sınırı. */
 export function telefonGetirTahmini(adet: number): number {
-  return Math.min(TOPLU_GETIR_AZAMI, Math.max(0, Math.floor(adet))) * PLACES_BIRIMLERI.placeDetailsEnterprise;
+  return Math.min(GORUSME_ONAY_AZAMI, Math.max(0, Math.floor(adet))) * PLACES_BIRIMLERI.placeDetailsEnterprise;
 }
 
 export const PLACES_ISLEMLERI: { islem: string; sku: PlacesSku }[] = [

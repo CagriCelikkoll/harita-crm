@@ -3,10 +3,10 @@
 import fs from "node:fs";
 import path from "node:path";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { gorusmeOnaySonucMetni, gorusmePasifNedeni } from "@/lib/gorusme-onay";
+import { gorusmeBosGoogleIdler, gorusmeOnaySonucMetni, gorusmePasifNedeni, gorusmeSatirSorunu, gorusmeSayfasi, bosGorusmeNedenleri } from "@/lib/gorusme-onay";
 import { GORUSME_ONAY_BEYANI, GORUSME_ONAY_SINIRI_METNI } from "@/lib/mesajlasma";
 import { PLACES_BIRIMLERI, telefonGetirTahmini } from "@/lib/places-birimleri";
-import { KayitKuraliHatasi, YetkiHatasi, type TenantContext } from "@/server/repo/baglam";
+import { KayitKuraliHatasi, type TenantContext } from "@/server/repo/baglam";
 import type { GorusmeOnaySatiri } from "@/lib/gorusme-onay";
 
 const oturum = vi.hoisted(() => ({ ctx: null as TenantContext | null }));
@@ -71,9 +71,28 @@ const satir = (id: string, tel: string, onay: boolean): GorusmeOnaySatiri => ({ 
 
 describe("görüşme sonucu metni ve pasif satır", () => {
   it("sonuç cümlesi ve pasif nedeni", () => {
-    expect(gorusmeOnaySonucMetni({ kaydedilen: 12, atlanan: 8 })).toBe("12 kayda numara ve onay kaydedildi, 8 kayıt atlandı");
+    const neden = bosGorusmeNedenleri();
+    expect(gorusmeOnaySonucMetni({ kaydedilen: 12, nedenler: { ...neden, numara_yok: 2 } })).toBe("12 kaydedildi; 2 atlandı: numara yok");
+    expect(gorusmeOnaySonucMetni({ kaydedilen: 12, nedenler: neden })).toBe("12 kaydedildi");
+    expect(
+      gorusmeOnaySonucMetni({ kaydedilen: 9, nedenler: { ...neden, numara_yok: 2, engel: 1 } }),
+    ).toBe("9 kaydedildi; 3 atlandı: 2 numara yok, 1 engel listesinde");
     expect(telefonGetirTahmini(3)).toBe(3 * PLACES_BIRIMLERI.placeDetailsEnterprise);
-    expect(telefonGetirTahmini(25)).toBe(20 * PLACES_BIRIMLERI.placeDetailsEnterprise);
+    expect(telefonGetirTahmini(25)).toBe(25 * PLACES_BIRIMLERI.placeDetailsEnterprise);
+    expect(telefonGetirTahmini(250)).toBe(200 * PLACES_BIRIMLERI.placeDetailsEnterprise);
+    expect(gorusmeSayfasi([1, 2, 3], 0)).toHaveLength(3);
+    expect(gorusmeSayfasi(Array.from({ length: 25 }, (_, i) => i), 1)).toEqual(Array.from({ length: 5 }, (_, i) => i + 20));
+    expect(
+      gorusmeBosGoogleIdler([
+        { id: "a", kaynak: "google", telefon: "", pasif: false },
+        { id: "b", kaynak: "google", telefon: "0532", pasif: false },
+        { id: "c", kaynak: "elle", telefon: "", pasif: false },
+        { id: "d", kaynak: "google", telefon: "", pasif: true },
+      ]),
+    ).toEqual(["a"]);
+    expect(gorusmeSatirSorunu({ pasif: null, onay: true, telefon: "  " })).toBe("numara yok");
+    expect(gorusmeSatirSorunu({ pasif: null, onay: true, telefon: "abc" })).toBe("numara geçersiz");
+    expect(gorusmeSatirSorunu({ pasif: null, onay: false, telefon: "" })).toBeNull();
     expect(gorusmePasifNedeni({ iletiIzni: "ret", whatsappIzni: "yok", engelli: false })).toBe("RET vermiş");
     expect(gorusmePasifNedeni({ iletiIzni: "bekliyor", whatsappIzni: "ret", engelli: false })).toBe("RET vermiş");
     expect(gorusmePasifNedeni({ iletiIzni: "bekliyor", whatsappIzni: "yok", engelli: true })).toBe("Engel listesinde");
@@ -107,7 +126,7 @@ describe("yalnızca işaretli satırlar, beyan, Google numarası", () => {
       }),
     );
     expect(birak.status).toBe(200);
-    expect((await birak.json()).metin).toBe("0 kayda numara ve onay kaydedildi, 2 kayıt atlandı");
+    expect((await birak.json()).metin).toBe("0 kaydedildi");
     expect(kayitlar.kayitGetir(ctx, google.id)?.ekTelefon).toBeNull();
     expect(whatsappKisisiGetir(ctx, google.id)?.izin ?? "yok").toBe("yok");
     expect(aylikPlacesBirimi(ctx)).toBe(PLACES_BIRIMLERI.placeDetailsEnterprise);
@@ -122,8 +141,8 @@ describe("yalnızca işaretli satırlar, beyan, Google numarası", () => {
     );
     expect(y.status).toBe(200);
     expect(await y.json()).toMatchObject({
-      metin: "1 kayda numara ve onay kaydedildi, 2 kayıt atlandı",
-      sonuc: { istenen: 3, kaydedilen: 1, atlanan: 2 },
+      metin: "1 kaydedildi",
+      sonuc: { istenen: 3, kaydedilen: 1, atlanan: 0 },
     });
     expect(kayitlar.kayitGetir(ctx, yazilacak.id)).toMatchObject({ ekTelefon: no, telefonE164: telefonNormallestir(no) });
     expect(whatsappKisisiGetir(ctx, yazilacak.id)).toMatchObject({
@@ -166,35 +185,46 @@ describe("yalnızca işaretli satırlar, beyan, Google numarası", () => {
     expect(denetimKayitlariListele(ctx, { olay: "toplu_kayit_islemi" })).toHaveLength(0);
   });
 
-  it("onaylı satırda geçersiz numara varsa hiçbiri yazılmaz", () => {
+  it("boş ve geçersiz numara diğer satırları durdurmaz; nedenleri döner", () => {
     const { ctx } = kiraciOlustur(`GorusmeNo${++sayac}`);
-    const [iyi, kotu] = kisiler(ctx, 2);
-    expect(() =>
-      kayitlar.gorusmeOnayiKaydet(ctx, [satir(iyi.id, telefon(), true), satir(kotu.id, "abc", true)], true),
-    ).toThrow(/telefon/);
-    expect(kayitlar.kayitGetir(ctx, iyi.id)?.ekTelefon).toBeNull();
-    expect(whatsappKisisiGetir(ctx, iyi.id)).toBeNull();
-    expect(denetimKayitlariListele(ctx, { olay: "toplu_kayit_islemi" })).toHaveLength(0);
+    const [iyi, bos, kotu, isaretsiz] = kisiler(ctx, 4);
+    const no = telefon();
+    const s = kayitlar.gorusmeOnayiKaydet(
+      ctx,
+      [satir(iyi.id, no, true), satir(bos.id, "  ", true), satir(kotu.id, "abc", true), satir(isaretsiz.id, telefon(), false)],
+      true,
+    );
+    expect(gorusmeOnaySonucMetni(s)).toBe("1 kaydedildi; 2 atlandı: 1 numara yok, 1 numara geçersiz");
+    expect(s.sorunlar.map((x) => x.neden).sort()).toEqual(["numara_gecersiz", "numara_yok"]);
+    expect(kayitlar.kayitGetir(ctx, iyi.id)?.ekTelefon).toBe(no);
+    expect(whatsappKisisiGetir(ctx, iyi.id)?.izin).toBe("var");
+    for (const k of [bos, kotu, isaretsiz]) {
+      expect(kayitlar.kayitGetir(ctx, k.id)?.ekTelefon).toBeNull();
+      expect(whatsappKisisiGetir(ctx, k.id)).toBeNull();
+    }
+    expect(denetimKayitlariListele(ctx, { olay: "toplu_kayit_islemi" })).toHaveLength(1);
   });
 });
 
-describe("20 sınırı, RET ve engel", () => {
-  it("21 kayıt reddedilir; 20 kayıt yazılır", async () => {
+describe("200 sınırı, RET ve engel", () => {
+  it("201 kayıt reddedilir; 200 kayıt tek işlemde yazılır", async () => {
     const { ctx } = kiraciOlustur(`GorusmeSinir${++sayac}`);
-    const liste = kisiler(ctx, 21);
+    const liste = kisiler(ctx, 201);
     const no = telefon();
     const govde = liste.map((k) => satir(k.id, no, true));
     expect(() => kayitlar.gorusmeOnayiKaydet(ctx, govde, true)).toThrow(GORUSME_ONAY_SINIRI_METNI);
-    for (const k of liste) expect(kayitlar.kayitGetir(ctx, k.id)?.ekTelefon).toBeNull();
+    expect(kayitlar.kayitGetir(ctx, liste[0].id)?.ekTelefon).toBeNull();
+    expect(kayitlar.kayitGetir(ctx, liste[200].id)?.ekTelefon).toBeNull();
     oturum.ctx = ctx;
     expect((await rota.POST(post("/api/kayitlar/gorusme-onayi", { beyan: true, satirlar: govde }))).status).toBe(400);
     expect(denetimKayitlariListele(ctx, { olay: "toplu_kayit_islemi" })).toHaveLength(0);
 
-    const yirmi = govde.slice(0, 20);
-    const s = kayitlar.gorusmeOnayiKaydet(ctx, yirmi, true);
-    expect(s).toMatchObject({ istenen: 20, kaydedilen: 20, atlanan: 0 });
-    expect(gorusmeOnaySonucMetni(s)).toBe("20 kayda numara ve onay kaydedildi, 0 kayıt atlandı");
-    expect(kayitlar.kayitGetir(ctx, liste[20].id)?.ekTelefon).toBeNull();
+    const s = kayitlar.gorusmeOnayiKaydet(ctx, govde.slice(0, 200), true);
+    expect(s).toMatchObject({ istenen: 200, kaydedilen: 200, atlanan: 0 });
+    expect(gorusmeOnaySonucMetni(s)).toBe("200 kaydedildi");
+    expect(kayitlar.kayitGetir(ctx, liste[0].id)?.ekTelefon).toBe(no);
+    expect(kayitlar.kayitGetir(ctx, liste[199].id)?.ekTelefon).toBe(no);
+    expect(kayitlar.kayitGetir(ctx, liste[200].id)?.ekTelefon).toBeNull();
   });
 
   it("RET ve engel listesi onaylansa da pasiftir", () => {
@@ -220,19 +250,39 @@ describe("20 sınırı, RET ve engel", () => {
     expect(whatsappKisisiGetir(ctx, waRet.id)?.izin).toBe("ret");
     expect(kayitlar.kayitGetir(ctx, engelli.id)?.ekTelefon).toBe(eski);
     expect(whatsappKisisiGetir(ctx, engelli.id)).toBeNull();
+    expect(gorusmeOnaySonucMetni(s)).toBe("1 kaydedildi; 3 atlandı: 1 engel listesinde, 2 RET vermiş");
   });
 
-  it("üye kaydedemez", async () => {
+  it("yazılacak numara engel listesindeyse o satır atlanır, diğerleri yazılır", () => {
+    const { ctx } = kiraciOlustur(`GorusmeYeniEngel${++sayac}`);
+    const [bloklu, temiz] = kisiler(ctx, 2);
+    const yasakNo = telefon();
+    const serbest = telefon();
+    engelEkle(ctx, [{ tur: "telefon", ozet: adresOzeti(ctx.tenantId, "telefon", telefonNormallestir(yasakNo)!) }], "sms_ret");
+    const s = kayitlar.gorusmeOnayiKaydet(ctx, [satir(bloklu.id, yasakNo, true), satir(temiz.id, serbest, true)], true);
+    expect(s).toMatchObject({ kaydedilen: 1, atlanan: 1, nedenler: { engel: 1 } });
+    expect(kayitlar.kayitGetir(ctx, bloklu.id)?.ekTelefon).toBeNull();
+    expect(whatsappKisisiGetir(ctx, bloklu.id)).toBeNull();
+    expect(kayitlar.kayitGetir(ctx, temiz.id)?.ekTelefon).toBe(serbest);
+  });
+
+  it("üye kaydedebilir ve numara getirebilir", async () => {
     const { ctx } = kiraciOlustur(`GorusmeUye${++sayac}`);
     const [k] = kisiler(ctx, 1);
     const uye = kullaniciOlustur(`GorusmeUyeK${++sayac}`);
     db.$client.prepare("insert into memberships (user_id, tenant_id, rol) values (?, ?, 'uye')").run(uye.id, ctx.tenantId);
     const uyeCtx = baglamUret(uye.id, ctx.tenantId)!;
-    expect(() => kayitlar.gorusmeOnayiKaydet(uyeCtx, [satir(k.id, telefon(), true)], true)).toThrow(YetkiHatasi);
+    const no = telefon();
     oturum.ctx = uyeCtx;
-    expect((await rota.POST(post("/api/kayitlar/gorusme-onayi", { beyan: true, satirlar: [satir(k.id, telefon(), true)] }))).status).toBe(403);
-    expect((await telefonRotasi.POST(post("/api/kayitlar/gorusme-onayi/telefon", { idler: [k.id] }))).status).toBe(403);
-    expect(kayitlar.kayitGetir(ctx, k.id)?.ekTelefon).toBeNull();
+    const y = await rota.POST(post("/api/kayitlar/gorusme-onayi", { beyan: true, satirlar: [satir(k.id, no, true)] }));
+    expect(y.status).toBe(200);
+    expect(kayitlar.kayitGetir(ctx, k.id)?.ekTelefon).toBe(no);
+    expect(whatsappKisisiGetir(ctx, k.id)).toMatchObject({ izin: "var", izinKaynagi: "dogrudan_izin", izinKaydedenId: uye.id });
+    const g = googleKaydi(ctx);
+    kota(ctx, 10_000);
+    const tel = await telefonRotasi.POST(post("/api/kayitlar/gorusme-onayi/telefon", { idler: [g.id] }));
+    expect(tel.status).toBe(200);
+    expect(kayitlar.kayitGetir(ctx, g.id)?.ekTelefon).toBeNull();
   });
 });
 
@@ -259,6 +309,18 @@ describe("kota ve izolasyon", () => {
     expect(sonuclar[iki.id].telefon).toEqual(expect.any(String));
     expect(kayitlar.kayitGetir(ctx, bir.id)).toMatchObject({ ekTelefon: null, isletmeAdi: null });
     expect(kayitlar.kayitGetir(ctx, iki.id)?.ekTelefon).toBeNull();
+
+    const dolu = googleKaydi(ctx);
+    db.$client.prepare("update leads set ek_telefon = ? where id = ?").run("0532 000 11 22", dolu.id);
+    const once = aylikPlacesBirimi(ctx);
+    kota(ctx, once + PLACES_BIRIMLERI.placeDetailsEnterprise);
+    const karisik = await telefonRotasi.POST(post("/api/kayitlar/gorusme-onayi/telefon", { idler: [bir.id, dolu.id] }));
+    expect(karisik.status).toBe(200);
+    expect(aylikPlacesBirimi(ctx)).toBe(once + PLACES_BIRIMLERI.placeDetailsEnterprise);
+    const karisikGovde = (await karisik.json()) as { sonuclar: Record<string, { hata?: string }> };
+    expect(karisikGovde.sonuclar[dolu.id]).toMatchObject({ hata: "Numarası olan satır getirilmez" });
+    expect(kayitlar.kayitGetir(ctx, dolu.id)?.ekTelefon).toBe("0532 000 11 22");
+    expect(kayitlar.kayitGetir(ctx, bir.id)?.ekTelefon).toBeNull();
   });
 
   it("başka çalışma alanının kaydına numara yazılmaz ve numarası getirilmez", async () => {
@@ -281,7 +343,7 @@ describe("kota ve izolasyon", () => {
       post("/api/kayitlar/gorusme-onayi", { beyan: true, satirlar: [satir(bElle.id, telefon(), true), satir(bGoogle.id, telefon(), true)] }),
     );
     expect(y.status).toBe(200);
-    expect((await y.json()).sonuc).toMatchObject({ istenen: 2, kaydedilen: 0, atlanan: 2 });
+    expect((await y.json()).sonuc).toMatchObject({ istenen: 2, kaydedilen: 0, atlanan: 0 });
     expect(kayitlar.kayitGetir(b, bElle.id)?.ekTelefon).toBeNull();
     expect(kayitlar.kayitGetir(b, bGoogle.id)?.ekTelefon).toBeNull();
     expect(whatsappKisisiGetir(b, bElle.id)).toBeNull();
@@ -301,6 +363,12 @@ describe("pencere metinleri", () => {
     expect(pencere).toContain("Tümünün numarasını Google'dan getir");
     expect(pencere).toContain("GORUSME_ONAY_BEYANI");
     expect(pencere).toContain("Kaydet");
+    expect(pencere).toContain("Tümünü işaretle");
+    expect(pencere).toContain("Tümünü kaldır");
+    expect(pencere).toContain("Önceki");
+    expect(pencere).toContain("Sonraki");
+    expect(pencere).toContain("border-tehlike-kenar");
+    expect(pencere).toContain("gorusmeSayfasi");
     expect(pencere).not.toMatch(/localStorage|sessionStorage/);
   });
 });

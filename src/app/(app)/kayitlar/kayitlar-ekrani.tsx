@@ -159,7 +159,7 @@ export function KayitlarEkrani(props: {
               </BilgiNotu>
             </div>
           )}
-          {props.yonetici && seciliSayi > 0 && (
+          {seciliSayi > 0 && (
             <TopluIslemCubugu
               sayi={seciliSayi}
               tumFiltre={tumFiltre}
@@ -168,6 +168,7 @@ export function KayitlarEkrani(props: {
               etiketler={props.etiketler}
               kayitlar={tumFiltre ? [] : satirlar.filter((s) => seciliIdler.has(s.id))}
               kotaKalan={props.kotaKalan}
+              yonetici={props.yonetici}
               secim={tumFiltre ? { tur: "filtre", sorgu: props.filtreSorgusu, beklenenToplam: toplam } : { tur: "idler", idler: [...seciliIdler] }}
               onTumFiltreSec={() => setTumFiltre(true)}
               onTemizle={secimiTemizle}
@@ -188,7 +189,7 @@ export function KayitlarEkrani(props: {
             seciliBaglantisi={seciliBaglantisi}
             onSec={sec}
             bosListe={props.bosListe ?? null}
-            secim={props.yonetici ? { secili: seciliIdler, degistir: secimDegistir, sayfayiDegistir } : undefined}
+            secim={{ secili: seciliIdler, degistir: secimDegistir, sayfayiDegistir }}
           />
           <div className="flex flex-wrap items-center justify-between gap-3 bg-kart-alt px-5 py-3.5 text-ufak text-soluk">
             <span className="flex flex-wrap items-center gap-x-3 gap-y-1">

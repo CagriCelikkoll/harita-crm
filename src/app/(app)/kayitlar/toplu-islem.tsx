@@ -3,7 +3,7 @@
 // "filtreye uyan tümünü seç", işlem (etiket ekle / kaldır, alıcı türü, WhatsApp iznini kaydet, görüşme sonucu) ve
 // onay penceresi. WhatsApp izninde pencerede izin kaynağı ("Diğer" ise açıklama) ve beyan onay kutusu zorunludur.
 // En fazla TOPLU_ISLEM_AZAMI kayıt: fazlası seçiliyse uyarı gösterilir, işlem başlatılamaz (sunucu da 400 verir).
-// Görüşme sonucu en fazla 20 seçili kayıt (filtreye uyan tümü değil). Sonuç özeti üst bileşende gösterilir.
+// Görüşme sonucu en fazla 200 seçili kayıt (filtreye uyan tümü değil) ve üye rolüne de açıktır.
 // Pencere document.body'ye taşınır (ret-onayi.tsx).
 import { useId, useState } from "react";
 import { DonerGosterge } from "@/components/arayuz/doner-gosterge";
@@ -100,6 +100,8 @@ export function TopluIslemCubugu(props: {
   /** Sayfada seçili satırlar (görüşme penceresi). "Filtreye uyan tümü" için boş. */
   kayitlar: TabloSatiri[];
   kotaKalan: number;
+  /** Etiket, alıcı türü ve WhatsApp izni yalnızca yöneticiye. Görüşme sonucu üyeye de açık. */
+  yonetici: boolean;
   secim: TopluSecimGovdesi;
   onTumFiltreSec: () => void;
   onTemizle: () => void;
@@ -107,7 +109,7 @@ export function TopluIslemCubugu(props: {
   /** 409: filtreye uyan sayı değişti; liste yenilenir. */
   onSayiDegisti: () => void;
 }) {
-  const [tur, setTur] = useState<IslemTuru>("etiket_ekle");
+  const [tur, setTur] = useState<IslemTuru>(props.yonetici ? "etiket_ekle" : "gorusme_onayi");
   const [etiket, setEtiket] = useState("");
   const [aliciTuru, setAliciTuru] = useState<AliciTuru | "">("");
   const [izinKaynagi, setIzinKaynagi] = useState<IzinKaynagi | "">("");
@@ -119,6 +121,7 @@ export function TopluIslemCubugu(props: {
   const [onizleme, setOnizleme] = useState<{ durum: "yukleniyor" } | { durum: "tamam"; sonuc: TopluSonuc } | null>(null);
   const [pencereAcik, setPencereAcik] = useState(false);
   const [gorusmeAcik, setGorusmeAcik] = useState(false);
+  const [gorusmeNesil, setGorusmeNesil] = useState(0);
   const listeId = useId();
 
   // Sunucu ve tek kayıt düzenlemesiyle aynı biçim (trim + küçük harf).
@@ -187,7 +190,7 @@ export function TopluIslemCubugu(props: {
         <span className="font-semibold" aria-live="polite">
           {props.tumFiltre ? `Filtreye uyan tüm kayıtlar seçili (${n} kayıt)` : `${n} kayıt seçili`}
         </span>
-        {props.tumunuOner && (
+        {props.yonetici && props.tumunuOner && (
           <Dugme tur="metin" onClick={props.onTumFiltreSec}>
             Filtreye uyan tümünü seç ({sayiYaz(props.toplam)} kayıt)
           </Dugme>
@@ -203,6 +206,7 @@ export function TopluIslemCubugu(props: {
           if (!hazir || gonderiliyor) return;
           setBeyan(false); // beyan her işlemde yeniden onaylanır
           if (tur === "gorusme_onayi") {
+            setGorusmeNesil((n) => n + 1);
             setGorusmeAcik(true);
             return;
           }
@@ -213,7 +217,7 @@ export function TopluIslemCubugu(props: {
         <label className="etiket">
           İşlem
           <Secim value={tur} onChange={(e) => setTur(e.target.value as IslemTuru)}>
-            {(Object.keys(ISLEM_ADLARI) as IslemTuru[]).map((t) => (
+            {(props.yonetici ? (Object.keys(ISLEM_ADLARI) as IslemTuru[]) : (["gorusme_onayi"] as const)).map((t) => (
               <option key={t} value={t}>
                 {ISLEM_ADLARI[t]}
               </option>
@@ -265,7 +269,7 @@ export function TopluIslemCubugu(props: {
       {tur === "gorusme_onayi" && !gorusmeUygun && (
         <p role="alert" className="text-sm text-uyari">
           {props.tumFiltre
-            ? "Görüşme sonucu, sayfada seçilen kayıtlarda girilir (en fazla 20). Filtreye uyan tümü için kullanılamaz."
+            ? `Görüşme sonucu, sayfada seçilen kayıtlarda girilir (en fazla ${GORUSME_ONAY_AZAMI}). Filtreye uyan tümü için kullanılamaz.`
             : `${sayiYaz(props.sayi)} kayıt seçili. ${GORUSME_ONAY_SINIRI_METNI}`}
         </p>
       )}
@@ -342,6 +346,7 @@ export function TopluIslemCubugu(props: {
       {gorusmeAcik && (
         <GorusmePenceresi
           acik
+          nesil={gorusmeNesil}
           kayitlar={props.kayitlar}
           kotaKalan={props.kotaKalan}
           onKapat={() => setGorusmeAcik(false)}
