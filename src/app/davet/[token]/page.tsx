@@ -37,7 +37,7 @@ export default async function DavetSayfasi({ params }: PageProps<"/davet/[token]
             ) : (
               <p className="text-sm">
                 Daveti kabul etmek için{" "}
-                <Link className="font-medium text-ana underline" href={`/giris?sonra=${geriDonus}`}>
+                <Link className="font-medium text-ana underline" href={`/giris?sonra=${geriDonus}&davet=${encodeURIComponent(token)}`}>
                   giriş yapın veya {davet.eposta} ile kayıt olun
                 </Link>
                 .

@@ -6,7 +6,7 @@ import { ALICI_TURLERI, RET_ONAYI_GEREKLI } from "@/lib/mesajlasma";
 import { ILETI_IZINLERI, KAYIT_DURUMLARI, KOTA_UYARI_ORANI } from "@/lib/sabitler";
 import { ayniKaynakMi, bulunamadi, gecersiz, yasak, yetkisiz } from "@/server/api-yardimci";
 import { apiBaglami } from "@/server/oturum";
-import { KayitKuraliHatasi } from "@/server/repo/baglam";
+import { KayitKuraliHatasi, YetkiHatasi } from "@/server/repo/baglam";
 import { kayitGetir, kayitGuncelle, kayitSil } from "@/server/repo/kayitlar";
 import { engelliKayitlar } from "@/server/repo/engel-listesi";
 import { iletiAyarlariGetir } from "@/server/repo/ileti-ayarlari";
@@ -124,5 +124,7 @@ export async function DELETE(istek: Request, { params }: RouteContext<"/api/kayi
   if (!ayniKaynakMi(istek)) return yasak();
   const ctx = await apiBaglami();
   if (!ctx) return yetkisiz();
+  // Toplu silme gibi yalnızca yönetici (repo da denetler).
+  if (ctx.rol !== "yonetici") return yasak(new YetkiHatasi().message);
   return kayitSil(ctx, (await params).id) ? new Response(null, { status: 204 }) : bulunamadi();
 }

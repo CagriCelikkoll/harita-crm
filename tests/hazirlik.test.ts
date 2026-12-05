@@ -48,6 +48,15 @@ const HAZIR = {
 };
 
 describe("ortam değişkenleri", () => {
+  it("canlıda KAYIT_KIPI herkese açıksa uyarır; tanımsız ya da davetle ise ✓; geliştirmede denetlenmez", () => {
+    const kipMaddesi = (env: Record<string, string | undefined>) =>
+      ortamKontrolleri({ ...HAZIR, ...env }, true).find((x) => x.baslik.startsWith("KAYIT_KIPI"));
+    expect(kipMaddesi({ NODE_ENV: "production", KAYIT_KIPI: "acik" })).toMatchObject({ tamam: false, baslik: "KAYIT_KIPI herkese açık" });
+    expect(kipMaddesi({ NODE_ENV: "production" })?.tamam).toBe(true);
+    expect(kipMaddesi({ NODE_ENV: "production", KAYIT_KIPI: "davetle" })?.tamam).toBe(true);
+    expect(kipMaddesi({ KAYIT_KIPI: "acik" })).toBeUndefined();
+  });
+
   it("hepsi doğruysa her madde ✓; gizli değerler yazılmaz", () => {
     const sonuclar = ortamKontrolleri(HAZIR, true);
     expect(sonuclar.every((x) => x.tamam)).toBe(true);

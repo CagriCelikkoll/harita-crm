@@ -476,7 +476,22 @@ export function IceAktarmaSihirbazi() {
             )}
             <dt className="text-soluk">Eklenecek ama izni yazılmayacak</dt>
             <dd className={rapor.uyari ? "text-uyari" : ""}>{sayi(rapor.uyari)}</dd>
+            {rapor.geriyeDonukTarih > 0 && (
+              <>
+                <dt className="text-soluk">Geriye dönük izin tarihi</dt>
+                <dd className="text-uyari">{sayi(rapor.geriyeDonukTarih)}</dd>
+              </>
+            )}
           </dl>
+          {rapor.geriyeDonukTarih > 0 && (
+            <details className="rounded-md bg-uyari-acik p-3 text-sm">
+              <summary className="cursor-pointer">
+                Uyarı: geriye dönük izin tarihi ({sayi(rapor.geriyeDonukTarih)} satır). İzin bu tarihlerle yazılır; tarihlerin
+                gerçek onay tarihi olduğundan emin olun.
+              </summary>
+              <p className="mt-2 text-xs">Satırlar: {rapor.geriyeDonukSatirlar.join(", ")}</p>
+            </details>
+          )}
           {rapor.ornekGuncellemeler.length > 0 && (
             <details className="text-sm" open>
               <summary className="cursor-pointer">Güncellenecek örnekler ({sayi(rapor.ornekGuncellemeler.length)})</summary>

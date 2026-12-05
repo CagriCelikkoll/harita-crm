@@ -109,6 +109,17 @@ export const invitations = sqliteTable(
   (t) => [index("invitations_tenant_idx").on(t.tenantId)],
 );
 
+// Yöneticinin tanımladığı geçici şifre (0038): satır varken kullanıcı uygulamaya girmeden önce yeni şifre belirler
+// (/sifre-degistir). Kullanıcı kendi şifresini değiştirince satır silinir.
+export const geciciSifreler = sqliteTable("gecici_sifreler", {
+  userId: text("user_id")
+    .primaryKey()
+    .references(() => user.id, { onDelete: "cascade" }),
+  tanimlayan: text("tanimlayan").references(() => user.id, { onDelete: "set null" }),
+  tenantId: text("tenant_id").references(() => tenants.id, { onDelete: "set null" }),
+  tarih: zaman("tarih").notNull().default(simdi),
+});
+
 export const scans = sqliteTable(
   "scans",
   {

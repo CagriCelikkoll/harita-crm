@@ -387,7 +387,9 @@ export function kayitGuncelle(
  * Tek kaydı çöp kutusuna taşır (geri yüklenebilir; COP_KUTUSU_GUN gün sonra günlük bakım kalıcı siler). Olaylar, sohbet,
  * izin / RET ve kampanya geçmişi kalır. Denetim kaydına yazılır.
  */
+/** Kaydı çöp kutusuna taşır; toplu silme gibi yalnızca yönetici (üye: YetkiHatasi → 403). */
 export function kayitSil(ctx: TenantContext, id: string, simdi = new Date()): boolean {
+  yoneticiOlmali(ctx);
   return db.transaction((tx) => {
     const silinen = tx
       .update(leads)

@@ -1,9 +1,9 @@
 // Kişi içe aktarma oturumları. Ayrıştırılmış satırlar oturum boyunca burada (geçici) tutulur; uygulama tek
 // transaction'da yapılır: yeni kişiler, WhatsApp izinleri, çakışan kayıtlarda boş alan doldurma, oturumun kapanması.
 // Aynı oturum iki kez uygulanamaz (durum 'hazirlaniyor' → 'tamamlandi' atomik).
-import { and, desc, eq, inArray, isNull, sql } from "drizzle-orm";
+import { and, count, desc, eq, inArray, isNull, lt, sql } from "drizzle-orm";
 import { DENETIM_ICE_AKTARMA_GERI_AL } from "@/lib/denetim";
-import { IZIN_BEYANI_SURUMU, type IceAktarmaBicimi, type SutunEslemi } from "@/lib/ice-aktarma";
+import { ICE_AKTARMA_AZAMI_ACIK, ICE_AKTARMA_OTURUM_DAKIKA, IZIN_BEYANI_SURUMU, type IceAktarmaBicimi, type SutunEslemi } from "@/lib/ice-aktarma";
 import { iceAktarmaFarki, type AlanAnlik } from "@/lib/kayit-birlestirme";
 import type { WhatsappIzinKaynagi } from "@/lib/mesajlasma";
 import { db } from "../db";
@@ -20,7 +20,7 @@ import {
   type IceAktarma,
   type IceAktarmaAnlik,
 } from "../db/schema";
-import { yoneticiOlmali, type TenantContext } from "./baglam";
+import { KayitKuraliHatasi, yoneticiOlmali, type TenantContext } from "./baglam";
 import { retliKayitAdresleriniEngelle } from "./engel-listesi";
 import { kisileriEkle, type YeniKisi } from "./kayitlar";
 
@@ -29,22 +29,48 @@ export type { IceAktarma };
 export function iceAktarmaOlustur(
   ctx: TenantContext,
   g: { dosyaAdi: string; satirlar: string[][]; bicim?: IceAktarmaBicimi; birlesen?: number },
+  simdi = new Date(),
 ): IceAktarma {
-  return db
-    .insert(iceAktarmalar)
-    .values({
-      id: crypto.randomUUID(),
-      tenantId: ctx.tenantId,
-      kullaniciId: ctx.userId || null,
-      dosyaAdi: g.dosyaAdi,
-      bicim: g.bicim ?? "genel",
-      birlesen: g.birlesen ?? 0,
-      satirlar: g.satirlar,
-      toplam: Math.max(0, g.satirlar.length - 1),
-    })
-    .returning()
-    .get();
+  return db.transaction((tx) => {
+    // Süresi dolan açık oturumlar kapanır (satırlar silinir), sonra açık oturum sınırı denetlenir.
+    tx.update(iceAktarmalar)
+      .set({ durum: "iptal", satirlar: null })
+      .where(
+        and(
+          eq(iceAktarmalar.tenantId, ctx.tenantId),
+          eq(iceAktarmalar.durum, "hazirlaniyor"),
+          lt(iceAktarmalar.olusturmaTarihi, new Date(simdi.getTime() - ICE_AKTARMA_OTURUM_DAKIKA * 60_000)),
+        ),
+      )
+      .run();
+    if (acikIceAktarmaSayisiTx(tx, ctx) >= ICE_AKTARMA_AZAMI_ACIK) throw new KayitKuraliHatasi(ACIK_SINIR_METNI, 409);
+    return tx
+      .insert(iceAktarmalar)
+      .values({
+        id: crypto.randomUUID(),
+        tenantId: ctx.tenantId,
+        kullaniciId: ctx.userId || null,
+        dosyaAdi: g.dosyaAdi,
+        bicim: g.bicim ?? "genel",
+        birlesen: g.birlesen ?? 0,
+        satirlar: g.satirlar,
+        toplam: Math.max(0, g.satirlar.length - 1),
+        olusturmaTarihi: simdi,
+      })
+      .returning()
+      .get();
+  });
 }
+
+const ACIK_SINIR_METNI = `Bu çalışma alanında aynı anda en fazla ${ICE_AKTARMA_AZAMI_ACIK} içe aktarma hazırlanabilir. Açık olanları tamamlayın ya da iptal edin; ya da en geç ${ICE_AKTARMA_OTURUM_DAKIKA} dakika sonra tekrar deneyin.`;
+
+type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
+const acikIceAktarmaSayisiTx = (tx: Tx | typeof db, ctx: TenantContext) =>
+  tx
+    .select({ n: count() })
+    .from(iceAktarmalar)
+    .where(and(eq(iceAktarmalar.tenantId, ctx.tenantId), eq(iceAktarmalar.durum, "hazirlaniyor")))
+    .get()?.n ?? 0;
 
 export function iceAktarmaGetir(ctx: TenantContext, id: string): IceAktarma | null {
   return (

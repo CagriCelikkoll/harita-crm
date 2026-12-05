@@ -13,6 +13,9 @@ import {
   ICE_AKTARMA_AZAMI_BAYT,
   ICE_AKTARMA_AZAMI_MB,
   ICE_AKTARMA_AZAMI_SATIR,
+  ICE_AKTARMA_ESZAMANLI_ALAN,
+  ICE_AKTARMA_ESZAMANLI_KULLANICI,
+  ICE_AKTARMA_MESGUL_METNI,
   ICE_AKTARMA_OTURUM_DAKIKA,
   XLSX_AZAMI_ACIK_BAYT,
   XLSX_AZAMI_DOSYA,
@@ -24,6 +27,7 @@ import {
 } from "@/lib/ice-aktarma";
 import { alanMetni, GUNCELLEME_ALAN_ADLARI, iceAktarmaFarki, type AlanAnlik } from "@/lib/kayit-birlestirme";
 import { RET_ONAYI_GEREKLI, type AliciTuru, type WhatsappIzinKaynagi } from "@/lib/mesajlasma";
+import { gunAnahtari } from "@/lib/zaman";
 import { adresOzeti } from "../messaging/adres";
 import type { TenantContext } from "../repo/baglam";
 import { engelliOzetler, retIsle } from "../repo/engel-listesi";
@@ -48,7 +52,7 @@ const RAPOR_AZAMI_SORUN = 200;
 export class IceAktarmaHatasi extends Error {
   constructor(
     mesaj: string,
-    readonly kod: "dosya" | "bulunamadi" | "beyan" | "ret" | "eslem" = "dosya",
+    readonly kod: "dosya" | "bulunamadi" | "beyan" | "ret" | "eslem" | "mesgul" = "dosya",
   ) {
     super(mesaj);
     this.name = "IceAktarmaHatasi";
@@ -138,7 +142,43 @@ export async function dosyaAyristir(dosyaAdi: string, bayt: Uint8Array): Promise
  * Dosyayı ayrıştırır ve oturumu açar. Google Kişiler biçimi başlıklardan tanınırsa satırlar ön işlemden geçer
  * (bizim sütunlarımız, telefon seçimi, dosya içi birleştirme) ve eşleme hazır gelir.
  */
+// Aynı anda işlenen dosyalar (tek süreçli sunucu; bellek içi sayaç yeterli). Büyük XLSX ayrıştırması bellek ve CPU
+// kullanır: kullanıcı başına ICE_AKTARMA_ESZAMANLI_KULLANICI, çalışma alanı başına ICE_AKTARMA_ESZAMANLI_ALAN.
+const isleniyorKullanici = new Map<string, number>();
+const isleniyorAlan = new Map<string, number>();
+const artir = (m: Map<string, number>, k: string, d: number) => {
+  const n = (m.get(k) ?? 0) + d;
+  if (n > 0) m.set(k, n);
+  else m.delete(k);
+};
+
+/** Dosya işleme yeri ayırır; yer yoksa IceAktarmaHatasi ("mesgul"). Dönen işlev yeri bırakır. */
+export function iceAktarmaYeriAl(ctx: TenantContext): () => void {
+  const kullanici = `${ctx.tenantId}:${ctx.userId}`;
+  if ((isleniyorKullanici.get(kullanici) ?? 0) >= ICE_AKTARMA_ESZAMANLI_KULLANICI || (isleniyorAlan.get(ctx.tenantId) ?? 0) >= ICE_AKTARMA_ESZAMANLI_ALAN) {
+    throw new IceAktarmaHatasi(ICE_AKTARMA_MESGUL_METNI, "mesgul");
+  }
+  artir(isleniyorKullanici, kullanici, 1);
+  artir(isleniyorAlan, ctx.tenantId, 1);
+  let birakildi = false;
+  return () => {
+    if (birakildi) return;
+    birakildi = true;
+    artir(isleniyorKullanici, kullanici, -1);
+    artir(isleniyorAlan, ctx.tenantId, -1);
+  };
+}
+
 export async function iceAktarmaBaslat(ctx: TenantContext, dosyaAdi: string, bayt: Uint8Array) {
+  const birak = iceAktarmaYeriAl(ctx);
+  try {
+    return await iceAktarmaBaslatIc(ctx, dosyaAdi, bayt);
+  } finally {
+    birak();
+  }
+}
+
+async function iceAktarmaBaslatIc(ctx: TenantContext, dosyaAdi: string, bayt: Uint8Array) {
   const ham = await dosyaAyristir(dosyaAdi, bayt);
   const google = googleBicimi(ham[0]);
   const on = google ? googleOnIsle(ham) : null;
@@ -200,6 +240,8 @@ type GecerliSatir = {
   izinBilgisi: IzinBilgisi | null;
   /** Satır alınır ama izin yazılmaz (ör. bireysel + İYS beyanı yok, Google biçimi). */
   uyari: string | null;
+  /** Dosyadaki izin tarihi içe aktarma gününden önce (kabul edilir; önizlemede uyarı). */
+  geriyeDonuk: boolean;
 };
 
 const IZIN_VAR = new Set(["var", "evet", "e", "yes", "y", "1", "true", "x", "onayli", "onay", "izinli", "✓"]);
@@ -225,7 +267,7 @@ function aliciTuruCoz(metin: string, varsayilan: AliciTuru | null): AliciTuru | 
   return null;
 }
 
-function tarihCoz(metin: string, simdi: Date): Date | null | "gecersiz" {
+function tarihCoz(metin: string, simdi: Date): Date | null | "gecersiz" | "gelecek" {
   const s = metin.trim();
   if (!s) return null;
   let m = /^(\d{4})-(\d{1,2})-(\d{1,2})/.exec(s);
@@ -237,7 +279,8 @@ function tarihCoz(metin: string, simdi: Date): Date | null | "gecersiz" {
   }
   const tarih = new Date(Date.UTC(y, a - 1, g, 9)); // İstanbul günü içinde
   if (tarih.getUTCMonth() !== a - 1 || tarih.getUTCDate() !== g || y < 2000) return "gecersiz";
-  if (tarih.getTime() > simdi.getTime() + 24 * 3600 * 1000) return "gecersiz";
+  // İzin tarihi gelecekte olamaz (İstanbul takviminde bugünden sonraki gün).
+  if (tarih.toISOString().slice(0, 10) > gunAnahtari(simdi)) return "gelecek";
   return tarih;
 }
 
@@ -298,17 +341,20 @@ function satirDogrula(
 
   let izinBilgisi: IzinBilgisi | null = null;
   let uyari: string | null = null;
+  let geriyeDonuk = false;
   if (izin === "var") {
     const hamKaynak = basligiSadelestir(d("izinKaynagi"));
     const kaynak = hamKaynak ? IZIN_KAYNAKLARI[hamKaynak] : s.varsayilanIzinKaynagi;
     if (!kaynak) return sorun(hamKaynak ? "İzin kaynağı anlaşılamadı" : "İzin kaynağı yok");
     const tarih = tarihCoz(d("izinTarihi"), simdi);
     if (tarih === "gecersiz") return sorun("İzin tarihi geçersiz (GG.AA.YYYY ya da YYYY-AA-GG)");
+    if (tarih === "gelecek") return sorun("İzin tarihi gelecekte olamaz");
     if (b.bicim === "google" && aliciTuru === "bireysel" && !s.iysBeyani) {
       // Google Kişiler (plan D2): bireysel kişide İYS beyanı yoksa izin hiç yazılmaz; kişi izinsiz eklenir.
       uyari = "İYS beyanı gerekli: kişi eklendi, WhatsApp izni yazılmadı";
     } else {
       izinBilgisi = { izin: "var", kaynak, tarih: tarih ?? simdi, iysBeyani: aliciTuru === "bireysel" && s.iysBeyani };
+      geriyeDonuk = Boolean(tarih && tarih.toISOString().slice(0, 10) < gunAnahtari(simdi));
     }
   }
 
@@ -319,6 +365,7 @@ function satirDogrula(
     izin,
     izinBilgisi,
     uyari,
+    geriyeDonuk,
     kisi: {
       kaynak: "ice_aktarma",
       isletmeAdi: isletmeAdi || null,
@@ -346,6 +393,9 @@ export type IceAktarmaRaporu = {
   /** Alınan ama izni yazılmayan satırlar (engel listesi, İYS beyanı gerekli): sayı ve ilk 200. */
   uyari: number;
   uyarilar: SatirSorunu[];
+  /** İzin yazılacak ama dosyadaki izin tarihi geçmiş bir gün ("geriye dönük izin tarihi"): sayı ve ilk 200 satır no. */
+  geriyeDonukTarih: number;
+  geriyeDonukSatirlar: number[];
   /** İzin 'var' satırı var: uygulamadan önce beyan onayı zorunlu. */
   beyanGerekli: boolean;
   bicim: IceAktarmaBicimi;
@@ -427,6 +477,7 @@ function planla(ctx: TenantContext, id: string, eslem: SutunEslemi, s: IceAktarm
   const retler: { satirIndeksi: number; leadId: string | null }[] = [];
   const ornekGuncellemeler: IceAktarmaRaporu["ornekGuncellemeler"] = [];
   let izinli = 0;
+  const geriyeDonuk: number[] = [];
   let guncellenecek = 0;
   const mod = guncellemeModu(s.cakisma);
   for (const g of gecerliler) {
@@ -440,6 +491,7 @@ function planla(ctx: TenantContext, id: string, eslem: SutunEslemi, s: IceAktarm
     }
     if (g.uyari) uyarilar.push({ satir: g.satir, neden: g.uyari });
     if (g.izinBilgisi) izinli++;
+    if (g.izinBilgisi && g.geriyeDonuk) geriyeDonuk.push(g.satir);
     const kayit = g.telefon ? mevcut.get(g.telefon) : undefined;
     if (kayit) {
       plan.sayilar.cakisan++;
@@ -491,6 +543,8 @@ function planla(ctx: TenantContext, id: string, eslem: SutunEslemi, s: IceAktarm
     sorunlar: sorunlar.slice(0, RAPOR_AZAMI_SORUN),
     uyari: uyarilar.length,
     uyarilar: uyarilar.slice(0, RAPOR_AZAMI_SORUN),
+    geriyeDonukTarih: geriyeDonuk.length,
+    geriyeDonukSatirlar: geriyeDonuk.slice(0, RAPOR_AZAMI_SORUN),
     beyanGerekli: izinli > 0,
     bicim: oturum.bicim,
     birlesen: oturum.birlesen,

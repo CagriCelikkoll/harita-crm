@@ -146,6 +146,9 @@ describe("çöp kutusu", () => {
     const uye = _baglamDamgala({ tenantId: ctx.tenantId, userId: kullaniciOlustur("CopUye").id, rol: "uye" });
     const [k] = kisileriEkle(ctx, [{ kaynak: "elle", ekTelefon: "0532 400 00 41" }], "x");
     expect(() => cop.kayitlariCopeTasi(uye, [k.id])).toThrow(YetkiHatasi);
+    // Tek kayıt silme de yalnızca yönetici (B1).
+    expect(() => kayitSil(uye, k.id)).toThrow(YetkiHatasi);
+    expect(cop.kayitSilmeDurumu(ctx, k.id)).toBe("aktif");
     expect(() => cop.copKutusu(uye)).toThrow(YetkiHatasi);
     expect(() => cop.copGeriYukle(uye, [k.id])).toThrow(YetkiHatasi);
     expect(() => cop.copKaliciSil(uye, [k.id])).toThrow(YetkiHatasi);

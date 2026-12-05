@@ -2,7 +2,7 @@
 // yetki ve çöp kutusu.
 import { describe, expect, it } from "vitest";
 import { mukerrerGrupla } from "@/lib/mukerrer";
-import { etiketBirlestir, notBirlestir } from "@/lib/kayit-birlestirme";
+import { etiketBirlestir, NOT_AZAMI, NOT_KIRPMA_ISARETI, notBirlestir } from "@/lib/kayit-birlestirme";
 const { db } = await import("@/server/db");
 const { sohbetler, whatsappBaglantilari, denetimKayitlari } = await import("@/server/db/schema");
 const { _baglamDamgala, YetkiHatasi } = await import("@/server/repo/baglam");
@@ -44,6 +44,20 @@ describe("gruplama (saf)", () => {
     expect(notBirlestir("x\ny", "y")).toBe("x\ny");
     expect(notBirlestir("x", "z")).toBe("x\nz");
     expect(notBirlestir(null, "z")).toBe("z");
+  });
+
+  it("birleşen not 5000 karakteri aşarsa en eski kısım kırpılır, başına işaret eklenir; işaret birikmez (F3)", () => {
+    const eski = Array.from({ length: 120 }, (_, i) => `eski satır ${String(i).padStart(3, "0")} ${"x".repeat(30)}`).join("\n");
+    const yeni = `yeni not ${"y".repeat(800)}`;
+    const sonuc = notBirlestir(eski, yeni)!;
+    expect(sonuc.length).toBeLessThanOrEqual(NOT_AZAMI);
+    expect(sonuc.startsWith(`${NOT_KIRPMA_ISARETI}\neski satır `)).toBe(true);
+    expect(sonuc.endsWith(yeni)).toBe(true);
+    expect(sonuc).not.toContain("eski satır 000");
+    const ikinci = notBirlestir(sonuc, `ikinci ${"z".repeat(900)}`)!;
+    expect(ikinci.length).toBeLessThanOrEqual(NOT_AZAMI);
+    expect(ikinci.split(NOT_KIRPMA_ISARETI)).toHaveLength(2);
+    expect(notBirlestir("kısa", "not")).toBe("kısa\nnot");
   });
 });
 

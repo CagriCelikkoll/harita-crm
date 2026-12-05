@@ -486,6 +486,10 @@ const calismaAlaniTestleri: Record<keyof typeof calismaAlani, () => void> = {
   uyeleriListele: () => {
     expect(calismaAlani.uyeleriListele(A).map((u) => u.userId)).not.toContain(bKullaniciId);
   },
+  uyeyeGeciciSifreTanimla: () => {
+    // A'nın yöneticisi B'deki kullanıcının şifresini değiştiremez.
+    expect(calismaAlani.uyeyeGeciciSifreTanimla(A, bKullaniciId, "ozet")).toBe("bulunamadi");
+  },
   uyeCikar: () => {
     expect(calismaAlani.uyeCikar(A, bKullaniciId)).toBe(false);
     expect(calismaAlani.uyeleriListele(B).map((u) => u.userId)).toContain(bKullaniciId);

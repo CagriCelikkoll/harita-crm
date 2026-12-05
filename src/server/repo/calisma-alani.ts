@@ -1,8 +1,9 @@
 import { randomBytes } from "node:crypto";
-import { and, asc, count, desc, eq, gt, isNull } from "drizzle-orm";
+import { and, asc, count, desc, eq, gt, isNull, ne } from "drizzle-orm";
+import { DENETIM_GECICI_SIFRE } from "@/lib/denetim";
 import type { Rol } from "@/lib/sabitler";
 import { db } from "../db";
-import { invitations, memberships, tenants, user } from "../db/schema";
+import { account, denetimKayitlari, geciciSifreler, invitations, memberships, session, tenants, user } from "../db/schema";
 import { type TenantContext, YetkiHatasi, yoneticiOlmali } from "./baglam";
 
 export const DAVET_GECERLILIK_GUN = 7;
@@ -94,4 +95,57 @@ export function davetIptal(ctx: TenantContext, id: string): boolean {
       .returning({ id: invitations.id })
       .get(),
   );
+}
+
+export type GeciciSifreSonucu = "tamam" | "bulunamadi" | "kendisi" | "baska-alan" | "hesap-yok";
+
+/**
+ * Yönetici, bu çalışma alanındaki başka bir kullanıcıya geçici şifre tanımlar (şifre özeti çağırandan; e-posta altyapısı
+ * yok). Kullanıcının tüm oturumları kapanır; ilk girişte yeni şifre belirlemesi istenir (gecici_sifreler).
+ * Başka bir çalışma alanına da üye olan kullanıcının şifresi değiştirilemez: bir alanın yöneticisi başka alandaki
+ * hesabı ele geçiremesin. Kendi şifresi için Ayarlar'daki şifre değiştirme kullanılır.
+ */
+export function uyeyeGeciciSifreTanimla(ctx: TenantContext, userId: string, sifreOzeti: string, simdi = new Date()): GeciciSifreSonucu {
+  yoneticiOlmali(ctx);
+  if (userId === ctx.userId) return "kendisi";
+  return db.transaction((tx) => {
+    const uye = tx
+      .select({ ad: user.name })
+      .from(memberships)
+      .innerJoin(user, eq(user.id, memberships.userId))
+      .where(and(eq(memberships.tenantId, ctx.tenantId), eq(memberships.userId, userId)))
+      .get();
+    if (!uye) return "bulunamadi";
+    const baskaAlan = tx
+      .select({ n: count() })
+      .from(memberships)
+      .where(and(eq(memberships.userId, userId), ne(memberships.tenantId, ctx.tenantId)))
+      .get();
+    if (baskaAlan?.n) return "baska-alan";
+    const guncellenen = tx
+      .update(account)
+      .set({ password: sifreOzeti, updatedAt: simdi })
+      .where(and(eq(account.userId, userId), eq(account.providerId, "credential")))
+      .returning({ id: account.id })
+      .all().length;
+    if (!guncellenen) return "hesap-yok";
+    tx.delete(session).where(eq(session.userId, userId)).run();
+    tx.insert(geciciSifreler)
+      .values({ userId, tanimlayan: ctx.userId, tenantId: ctx.tenantId, tarih: simdi })
+      .onConflictDoUpdate({ target: geciciSifreler.userId, set: { tanimlayan: ctx.userId, tenantId: ctx.tenantId, tarih: simdi } })
+      .run();
+    tx.insert(denetimKayitlari)
+      .values({
+        id: crypto.randomUUID(),
+        tenantId: ctx.tenantId,
+        kullaniciId: ctx.userId,
+        kullaniciAdi: tx.select({ ad: user.name }).from(user).where(eq(user.id, ctx.userId)).get()?.ad ?? null,
+        olay: DENETIM_GECICI_SIFRE,
+        deger: userId,
+        aciklama: `${uye.ad} için geçici şifre tanımlandı; oturumları kapatıldı.`,
+        tarih: simdi,
+      })
+      .run();
+    return "tamam";
+  });
 }

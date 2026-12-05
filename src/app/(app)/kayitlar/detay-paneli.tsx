@@ -24,6 +24,7 @@ import { kullanimDegisti } from "@/components/kullanim-gostergesi";
 import { apiIstek } from "@/lib/api-istemci";
 import { detayOnbellegi, listeOnbellegi } from "@/lib/google-onbellegi";
 import { tarihYaz } from "@/lib/bicim";
+import { disBaglanti } from "@/lib/yol";
 import { googleKaynakNotu, type GoogleKaynagi } from "@/lib/google-kaynak-notu";
 import {
   ALICI_TURLERI,
@@ -488,12 +489,13 @@ export function DetayPaneli(props: {
                 <dd>{yer.telefon ?? "—"}</dd>
                 <dt className="text-soluk">Web sitesi</dt>
                 <dd className="truncate">
-                  {yer.webSitesi ? (
-                    <a href={yer.webSitesi} target="_blank" rel="noopener noreferrer" className="dugme-metin">
-                      {yer.webSitesi.replace(/^https?:\/\//, "")}
+                  {/* Yalnızca http/https bağlantı olur; başka şema (javascript: vb.) düz metin. */}
+                  {disBaglanti(yer.webSitesi) ? (
+                    <a href={disBaglanti(yer.webSitesi)!} target="_blank" rel="noopener noreferrer" className="dugme-metin">
+                      {yer.webSitesi!.replace(/^https?:\/\//, "")}
                     </a>
                   ) : (
-                    "—"
+                    (yer.webSitesi ?? "—")
                   )}
                 </dd>
                 {yer.puan !== undefined && (
@@ -533,17 +535,20 @@ export function DetayPaneli(props: {
                     : `İşletme bilgisi alınamadı${canli?.durum === "hata" ? `: ${canli.mesaj}` : "."}`}
               </p>
             )}
-            {yer?.googleMapsUri && (
-              <a href={yer.googleMapsUri} target="_blank" rel="noopener noreferrer" className="text-ufak text-ana underline">
+            {disBaglanti(yer?.googleMapsUri) && (
+              <a href={disBaglanti(yer?.googleMapsUri)!} target="_blank" rel="noopener noreferrer" className="text-ufak text-ana underline">
                 Google Haritalar&apos;da aç
               </a>
             )}
             {google && <GoogleAtfi />}
           </div>
 
-          <div className="border-t border-cizgi pt-4">
-          <KisiSilme id={id} yonetici={Boolean(props.yonetici)} onSilindi={props.onSilindi} />
-          </div>
+          {/* Silme yalnızca yöneticiye açık (sunucu da denetler). */}
+          {props.yonetici && (
+            <div className="border-t border-cizgi pt-4">
+              <KisiSilme id={id} yonetici onSilindi={props.onSilindi} />
+            </div>
+          )}
         </div>
       )}
 

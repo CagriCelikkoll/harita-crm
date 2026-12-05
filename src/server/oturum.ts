@@ -7,7 +7,7 @@ import { cookies, headers } from "next/headers";
 import { redirect } from "next/navigation";
 import { auth } from "./auth";
 import type { TenantContext } from "./repo/baglam";
-import { baglamUret, kullaniciUyelikleri } from "./repo/sistem/uyelik";
+import { baglamUret, kullaniciUyelikleri, sifreDegistirmeli } from "./repo/sistem/uyelik";
 
 export const AKTIF_ALAN_CEREZI = "hc_aktif_alan";
 
@@ -33,16 +33,17 @@ export const baglamGetir = cache(async (): Promise<BaglamDurumu> => {
   return { durum: "tamam", ctx, oturum, uyelikler, aktif };
 });
 
-/** Sayfalar ve server action'lar için: oturum yoksa /giris, üyelik yoksa /kurulum. */
+/** Sayfalar ve server action'lar için: oturum yoksa /giris, geçici şifreyle girildiyse /sifre-degistir, üyelik yoksa /kurulum. */
 export async function sayfaBaglami() {
   const b = await baglamGetir();
   if (b.durum === "oturum-yok") redirect("/giris");
+  if (sifreDegistirmeli(b.oturum.user.id)) redirect("/sifre-degistir");
   if (b.durum === "uyelik-yok") redirect("/kurulum");
   return b;
 }
 
-/** Route handler'lar için: bağlam yoksa null (çağıran 401 döner). */
+/** Route handler'lar için: bağlam yoksa ya da yeni şifre belirlenmemişse (geçici şifre) null (çağıran 401 döner). */
 export async function apiBaglami(): Promise<TenantContext | null> {
   const b = await baglamGetir();
-  return b.durum === "tamam" ? b.ctx : null;
+  return b.durum === "tamam" && !sifreDegistirmeli(b.oturum.user.id) ? b.ctx : null;
 }

@@ -117,6 +117,7 @@ describe("işçi indirir", { timeout: 30_000 }, () => {
   it("işçi turu bekleyeni indirir: dosya diskte, özet doğru, durum 'indirildi', sohbet canlı yenilenir; dosya beyaz listedeki türle sunulur", async () => {
     const { ctx, n, tel, leadId } = await alan("Indir");
     const foto = icerik(200_000, 3);
+    foto.set([0xff, 0xd8, 0xff, 0xe0]); // JPEG imzası: satır içi gösterim imzaya bakar
     mockWhatsapp.medyalar.set("2001", { icerik: foto, mime: "image/jpeg" });
     await medyaGonder(n, tel, "image", { id: "2001", mime_type: "image/jpeg" });
     const s = gk.sohbetBul(ctx, n.id, leadId)!;
@@ -140,6 +141,20 @@ describe("işçi indirir", { timeout: 30_000 }, () => {
     expect(y.headers.get("content-disposition")).toMatch(/^inline;/);
     expect(new Uint8Array(await y.arrayBuffer())).toEqual(foto);
     expect((await medyaIste(m.id, "?indir=1")).headers.get("content-disposition")).toMatch(/^attachment;/);
+  });
+
+  it("görsel diye bildirilen ama içeriği görsel olmayan dosya (ör. HTML) satır içi değil, indirme olarak sunulur", async () => {
+    const { ctx, n, tel, leadId } = await alan("SahteGorsel");
+    const html = new TextEncoder().encode("<html><script>alert(1)</script></html>");
+    mockWhatsapp.medyalar.set("2091", { icerik: html, mime: "image/png" });
+    await medyaGonder(n, tel, "image", { id: "2091", mime_type: "image/png" });
+    await isciTuru({ parti: 10, whatsappAralikMs: 0 });
+    const m = sonMedya(ctx, n, leadId);
+    expect(m.durum).toBe("indirildi");
+    const y = await medyaIste(m.id);
+    expect(y.headers.get("content-disposition")).toMatch(/^attachment;/);
+    expect(y.headers.get("content-type")).toBe("image/png");
+    expect(y.headers.get("x-content-type-options")).toBe("nosniff");
   });
 
   it("belge ve ses dosya olarak iner (adı korunur); Meta'nın 'audio/ogg; codecs=opus' türü sadeleşir; özet base64 da kabul edilir", async () => {

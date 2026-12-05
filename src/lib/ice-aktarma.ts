@@ -16,6 +16,12 @@ export const XLSX_AZAMI_ACIK_BAYT = 50 * 1024 * 1024;
 export const XLSX_AZAMI_DOSYA = 1000;
 /** Tamamlanmamış oturumun ayrıştırılmış satırları bu süreden sonra silinir. */
 export const ICE_AKTARMA_OTURUM_DAKIKA = 60;
+/** Aynı anda işlenen dosya: kullanıcı başına 1, çalışma alanı başına 2 (büyük XLSX bellek/CPU koruması). */
+export const ICE_AKTARMA_ESZAMANLI_KULLANICI = 1;
+export const ICE_AKTARMA_ESZAMANLI_ALAN = 2;
+export const ICE_AKTARMA_MESGUL_METNI = "Önceki yükleme bitince tekrar deneyin.";
+/** Çalışma alanında aynı anda açık (hazırlanan) içe aktarma oturumu. */
+export const ICE_AKTARMA_AZAMI_ACIK = 5;
 
 /** İzinli kişileri içe aktarmadan önce onaylanması zorunlu beyan. Metin değişirse sürüm artırılır. */
 export const IZIN_BEYANI_SURUMU = "2026-10-1";
