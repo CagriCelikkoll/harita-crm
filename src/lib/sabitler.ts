@@ -133,6 +133,9 @@ export const KAYIT_ETIKET_AZAMI = 20;
 /** Bir toplu işlemde en fazla kayıt (sayfa seçimi ve "filtreye uyan tümü" dahil); fazlası için filtre daraltılır. */
 export const TOPLU_ISLEM_AZAMI = 500;
 
+/** Davet bağlantısıyla kayıtta davet belirtecinin gönderildiği başlık (giris-formu.tsx → server/auth.ts). */
+export const DAVET_BASLIGI = "x-davet-belirteci";
+
 /** Çöp kutusundaki kayıt bu kadar gün sonra günlük bakımda kalıcı silinir. */
 export const COP_KUTUSU_GUN = 30;
 export const TOPLU_ISLEM_SINIRI_METNI = `Toplu işlem en fazla ${TOPLU_ISLEM_AZAMI} kayıtta yapılabilir; filtreyi daraltın ya da daha az kayıt seçin.`;

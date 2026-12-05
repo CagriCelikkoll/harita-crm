@@ -5,6 +5,7 @@ import { useRouter, useSearchParams } from "next/navigation";
 import { authIstemci } from "@/lib/auth-istemci";
 import { googleOnbellekleriniTemizle } from "@/lib/google-onbellegi";
 import { guvenliYol } from "@/lib/yol";
+import { DAVET_BASLIGI } from "@/lib/sabitler";
 
 type Mod = "giris" | "kayit";
 
@@ -16,8 +17,12 @@ const useHazir = () => useSyncExternalStore(bosAbone, () => true, () => false);
 
 export function GirisFormu() {
   const router = useRouter();
-  const sonra = guvenliYol(useSearchParams().get("sonra"));
-  const [mod, setMod] = useState<Mod>("giris");
+  const parametreler = useSearchParams();
+  const sonra = guvenliYol(parametreler.get("sonra"));
+  // Davet bağlantısından gelindiyse kayıt belirteçle yapılır (canlıda belirteçsiz kayıt reddedilir); kayıtla davet kabul
+  // edilir, bu yüzden kayıttan sonra davet sayfasına değil ana sayfaya gidilir.
+  const davet = parametreler.get("davet")?.slice(0, 200) || null;
+  const [mod, setMod] = useState<Mod>(davet ? "kayit" : "giris");
   const [hata, setHata] = useState<string | null>(null);
   const [bekliyor, setBekliyor] = useState(false);
   const hazir = useHazir();
@@ -32,10 +37,20 @@ export function GirisFormu() {
     const { error } =
       mod === "giris"
         ? await authIstemci.signIn.email({ email: eposta, password: sifre })
-        : await authIstemci.signUp.email({ email: eposta, password: sifre, name: String(veri.get("ad")) });
+        : await authIstemci.signUp.email(
+            { email: eposta, password: sifre, name: String(veri.get("ad")) },
+            davet ? { headers: { [DAVET_BASLIGI]: davet } } : undefined,
+          );
     setBekliyor(false);
     if (error) {
       setHata(hataMetni(error.code, error.message, error.status));
+      return;
+    }
+    // Davet bağlantısıyla kayıt: davet kayıtla kabul edildi, davet sayfasına dönmeye gerek yok.
+    if (mod === "kayit" && davet) {
+      googleOnbellekleriniTemizle();
+      router.replace("/");
+      router.refresh();
       return;
     }
     // Aynı sekmede önceki oturumdan kalmış Google bilgileri yeni oturumda kullanılmaz.

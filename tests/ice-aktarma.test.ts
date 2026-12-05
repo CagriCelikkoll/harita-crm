@@ -3,7 +3,10 @@
 // (sunucu tarafında), İYS beyanı, ret satırları, oturumun tek kez uygulanması ve süresi.
 import ExcelJS from "exceljs";
 import { describe, expect, it, vi } from "vitest";
-import type { TenantContext } from "@/server/repo/baglam";
+import { eq } from "drizzle-orm";
+import { gunAnahtari, gunEkle } from "@/lib/zaman";
+import { _baglamDamgala, type TenantContext } from "@/server/repo/baglam";
+import { iceAktarmalar } from "@/server/db/schema";
 
 const oturum = vi.hoisted(() => ({ ctx: null as TenantContext | null }));
 vi.mock("@/server/oturum", () => ({ apiBaglami: async () => oturum.ctx }));
@@ -18,7 +21,7 @@ const { retIsle } = await import("@/server/repo/engel-listesi");
 const svc = await import("@/server/servisler/ice-aktarma");
 const yuklemeRotasi = await import("@/app/api/ice-aktarma/route");
 const tamamlaRotasi = await import("@/app/api/ice-aktarma/[id]/tamamla/route");
-const { kiraciOlustur } = await import("./yardimci/fabrika");
+const { kiraciOlustur, kullaniciOlustur } = await import("./yardimci/fabrika");
 
 const metin = (s: string) => new TextEncoder().encode(s);
 const SECENEK: import("@/server/servisler/ice-aktarma").IceAktarmaSecenekleri = {
@@ -301,5 +304,66 @@ describe("API", () => {
       { params: Promise.resolve({ id }) },
     );
     expect(yabanci.status).toBe(404);
+  });
+});
+
+describe("sınırlar (güvenlik düzeltmeleri F1, F2, F4)", () => {
+  const yukle = (ctx: TenantContext) => {
+    oturum.ctx = ctx;
+    const form = new FormData();
+    form.set("dosya", new File([`${BASLIK}\nAli;0532 111 22 33;;yok;;\n`], "liste.csv", { type: "text/csv" }));
+    return yuklemeRotasi.POST(new Request("https://crm.ornek.test/api/ice-aktarma", { method: "POST", body: form }));
+  };
+
+  it("F1: aynı kullanıcı aynı anda 1, çalışma alanı 2 dosya işler; fazlası 429 'Önceki yükleme bitince tekrar deneyin'", async () => {
+    const { ctx } = kiraciOlustur("Eszamanli");
+    const ikinci = _baglamDamgala({ ...ctx, userId: kullaniciOlustur("Eszamanli2").id });
+    const ucuncu = _baglamDamgala({ ...ctx, userId: kullaniciOlustur("Eszamanli3").id });
+    const birak = svc.iceAktarmaYeriAl(ctx);
+    let y = await yukle(ctx);
+    expect(y.status).toBe(429);
+    expect(((await y.json()) as { hata: string }).hata).toBe("Önceki yükleme bitince tekrar deneyin.");
+    const birak2 = svc.iceAktarmaYeriAl(ikinci);
+    // Alan sınırı (2) doldu: başka bir kullanıcı da bekler.
+    expect((await yukle(ucuncu)).status).toBe(429);
+    birak();
+    birak2();
+    y = await yukle(ctx);
+    expect(y.status).toBe(200);
+    // Yer, hata olsa da bırakılır.
+    await expect(svc.iceAktarmaBaslat(ctx, "bos.csv", metin(""))).rejects.toThrow();
+    expect(() => svc.iceAktarmaYeriAl(ctx)()).not.toThrow();
+  });
+
+  it("F2: çalışma alanında en fazla 5 açık oturum; süresi dolan kapanır ve yer açılır", async () => {
+    const { ctx } = kiraciOlustur("AcikSinir");
+    const ids: string[] = [];
+    for (let i = 0; i < 5; i++) ids.push((await baslat(ctx, `${BASLIK}\nA;0532 111 22 3${i};;yok;;\n`)).id);
+    await expect(baslat(ctx, `${BASLIK}\nB;0532 111 22 40;;yok;;\n`)).rejects.toThrow(/en fazla 5/);
+    const y = await yukle(ctx);
+    expect(y.status).toBe(409);
+    // Başka çalışma alanı etkilenmez.
+    await expect(baslat(kiraciOlustur("AcikSinirB").ctx, `${BASLIK}\nC;0532 111 22 41;;yok;;\n`)).resolves.toBeTruthy();
+    // İlk oturumun süresi doldu: yeni yüklemede kapanır (satırları silinir), yer açılır.
+    db.update(iceAktarmalar).set({ olusturmaTarihi: new Date(Date.now() - 61 * 60_000) }).where(eq(iceAktarmalar.id, ids[0])).run();
+    await expect(baslat(ctx, `${BASLIK}\nD;0532 111 22 42;;yok;;\n`)).resolves.toBeTruthy();
+    expect(iceAktarmaGetir(ctx, ids[0])).toMatchObject({ durum: "iptal", satirlar: null });
+  });
+
+  it("F4: izin tarihi gelecekte olamaz; geçmiş tarih kabul edilir ve önizlemede 'geriye dönük' sayılır", async () => {
+    const { ctx } = kiraciOlustur("IzinTarihi");
+    const bugun = gunAnahtari();
+    const [y, a, g] = gunEkle(bugun, 1).split("-");
+    const csv = [
+      "Ad;Telefon;WhatsApp izni;İzin kaynağı;İzin tarihi",
+      `Yarın;0532 500 00 01;var;form;${g}.${a}.${y}`, // 2: gelecek → hata
+      "Eski;0532 500 00 02;var;form;15.03.2024", // 3: geriye dönük → uyarı
+      `Bugün;0532 500 00 03;var;form;${bugun}`, // 4: bugün → uyarı yok
+      "Tarihsiz;0532 500 00 04;var;form;", // 5: tarih yok → bugün
+    ].join("\n");
+    const o = await baslat(ctx, csv);
+    const rapor = svc.iceAktarmaOnizle(ctx, o.id, { yetkiliAdi: 0, telefon: 1, whatsappIzni: 2, izinKaynagi: 3, izinTarihi: 4 }, SECENEK);
+    expect(rapor.sorunlar).toEqual([{ satir: 2, neden: "İzin tarihi gelecekte olamaz" }]);
+    expect(rapor).toMatchObject({ gecerli: 3, izinli: 3, geriyeDonukTarih: 1, geriyeDonukSatirlar: [3] });
   });
 });

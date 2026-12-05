@@ -333,7 +333,7 @@ Bu ekranda iki farklı onay kutusu vardır, karıştırmayın:
 | 9 | E-posta adresi geçersiz |
 | 10 | Telefon veya e-posta yok |
 | 11 | WhatsApp izni anlaşılamadı (var / yok / ret) |
-| 12 | İzin tarihi geçersiz (gelecek tarih) |
+| 12 | İzin tarihi gelecekte olamaz |
 | 13 | Dosyada tekrar (satır 2) |
 
 **Ne yap:** **Sorunlu satırları CSV indir**'e basın ve dosyayı Excel'de açın.

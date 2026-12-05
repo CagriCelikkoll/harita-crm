@@ -184,7 +184,7 @@ describe("docs/ornek-ice-aktarma.csv", () => {
       { satir: 9, neden: "E-posta adresi geçersiz" },
       { satir: 10, neden: "Telefon veya e-posta yok" },
       { satir: 11, neden: "WhatsApp izni anlaşılamadı (var / yok / ret)" },
-      { satir: 12, neden: "İzin tarihi geçersiz (GG.AA.YYYY ya da YYYY-AA-GG)" },
+      { satir: 12, neden: "İzin tarihi gelecekte olamaz" },
       { satir: 13, neden: "Dosyada tekrar (satır 2)" },
     ]);
   });

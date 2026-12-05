@@ -61,6 +61,7 @@ const BEYAZ_LISTE: Record<string, string[]> = {
   denetim_kayitlari: ["id", "tenant_id", "kullanici_id", "kullanici_adi", "olay", "deger", "aciklama", "tarih"],
   saglayici_ayarlari: ["tenant_id", "kanal", "saglayici", "sifreli_veri", "webhook_ozeti", "guncelleyen", "guncelleme_tarihi"],
   engel_listesi: ["id", "tenant_id", "tur", "ozet", "kaynak", "lead_id", "tarih"],
+  gecici_sifreler: ["user_id", "tanimlayan", "tenant_id", "tarih"],
   kampanyalar: [
     "id", "tenant_id", "olusturan", "kanal", "ad", "konu", "sablon", "bos_isim_hitabi", "filtre", "sandbox", "durum",
     "planlanan_tarih", "olusturma_tarihi", "baslama_tarihi", "tamamlanma_tarihi",

@@ -4,8 +4,12 @@ import { drizzleAdapter } from "@better-auth/drizzle-adapter";
 import { nextCookies } from "better-auth/next-js";
 import { db } from "./db";
 import * as authSchema from "./db/auth-schema";
-import { kayitIzni } from "./repo/sistem/uyelik";
+import { davetKabulEt, kayitIzni } from "./repo/sistem/uyelik";
 import { COK_FAZLA_DENEME_MESAJI, denemeIzinli, sinirliUc } from "./giris-siniri";
+import { DAVET_BASLIGI } from "@/lib/sabitler";
+
+const davetBelirteci = (c: { headers?: Headers; request?: Request } | null) =>
+  (c?.headers ?? c?.request?.headers)?.get(DAVET_BASLIGI)?.trim().slice(0, 200) || null;
 
 export const auth = betterAuth({
   database: drizzleAdapter(db, { provider: "sqlite", schema: authSchema }),
@@ -13,13 +17,26 @@ export const auth = betterAuth({
     enabled: true,
     minPasswordLength: 10,
   },
-  // KAYIT_KIPI=davetle (canlı): yalnızca ilk yönetici ve geçerli daveti olan e-postalar kayıt olur (repo/sistem/uyelik.ts).
+  // Oturum: 7 gün; kullanıldıkça günde bir uzar (Better Auth varsayılanlarıyla aynı, burada açıkça). Çerez httpOnly,
+  // SameSite=Lax, Secure (aşağıda useSecureCookies). Çerez önbelleği kapalı: çıkış, üyelikten çıkarma ve geçici şifre
+  // (oturumların silinmesi) bir sonraki istekte geçerli olur.
+  session: {
+    expiresIn: 60 * 60 * 24 * 7,
+    updateAge: 60 * 60 * 24,
+  },
+  // KAYIT_KIPI=davetle (canlı): yalnızca ilk yönetici ve geçerli davet bağlantısıyla (belirteç + aynı e-posta) kayıt
+  // olunur (repo/sistem/uyelik.ts). Kayıt olunca davet hemen kabul edilir: bağlantı ikinci kez kullanılamaz.
   databaseHooks: {
     user: {
       create: {
-        before: async (yeni) => {
-          const karar = kayitIzni(yeni.email);
+        before: async (yeni, c) => {
+          const karar = kayitIzni(yeni.email, process.env, new Date(), davetBelirteci(c));
           if (!karar.izinli) throw new APIError("FORBIDDEN", { message: karar.mesaj, code: "KAYIT_KAPALI" });
+        },
+        after: async (yeni, c) => {
+          const belirtec = davetBelirteci(c);
+          // davetKabulEt e-postanın davetle aynı olduğunu da denetler (açık kipte de).
+          if (belirtec) davetKabulEt(belirtec, yeni.id);
         },
       },
     },

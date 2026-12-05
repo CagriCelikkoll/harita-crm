@@ -5,14 +5,19 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { eq } from "drizzle-orm";
 import { auth } from "@/server/auth";
 import { db } from "@/server/db";
-import { invitations, user } from "@/server/db/schema";
+import { invitations, memberships, user } from "@/server/db/schema";
+import { DAVET_BASLIGI } from "@/lib/sabitler";
 import { davetOlustur } from "@/server/repo/calisma-alani";
 import { kayitIzni, kayitKipi } from "@/server/repo/sistem/uyelik";
 import { kiraciOlustur } from "./yardimci/fabrika";
 
 const davetle = { KAYIT_KIPI: "davetle", ILK_YONETICI_EPOSTASI: "Patron@Bursali.test" };
-const kayitOl = (email: string) =>
-  auth.api.signUpEmail({ body: { email, password: "cok-gizli-sifre-123", name: "Deneme" }, headers: new Headers() });
+const kayitOl = (email: string, belirtec?: string) =>
+  auth.api.signUpEmail({
+    body: { email, password: "cok-gizli-sifre-123", name: "Deneme" },
+    headers: new Headers(belirtec ? { [DAVET_BASLIGI]: belirtec } : {}),
+  });
+const belirteci = (eposta: string) => db.select().from(invitations).where(eq(invitations.eposta, eposta)).get()!.token;
 const kullaniciVar = (email: string) => Boolean(db.select().from(user).where(eq(user.email, email)).get());
 
 afterEach(() => {
@@ -21,8 +26,12 @@ afterEach(() => {
 
 // Kayıt ucu parola özetini (scrypt) hesaplar: tam paket koşarken 5 sn varsayılan süreyi aşabiliyor.
 describe("kayıt kipi", { timeout: 30_000 }, () => {
-  it("varsayılan açık; yalnızca 'davetle' değeri kayıt kapatır", () => {
+  it("varsayılan açık; yalnızca 'davetle' değeri kayıt kapatır; tanımsızsa canlıda davetle", () => {
     expect(kayitKipi({})).toBe("acik");
+    expect(kayitKipi({ NODE_ENV: "development" })).toBe("acik");
+    expect(kayitKipi({ NODE_ENV: "production" })).toBe("davetle");
+    expect(kayitKipi({ NODE_ENV: "production", KAYIT_KIPI: " " })).toBe("davetle");
+    expect(kayitKipi({ NODE_ENV: "production", KAYIT_KIPI: "acik" })).toBe("acik");
     expect(kayitKipi({ KAYIT_KIPI: " DAVETLE " })).toBe("davetle");
     expect(kayitKipi({ KAYIT_KIPI: "kapali" })).toBe("acik");
     expect(kayitIzni("kim@ornek.test", {})).toEqual({ izinli: true });
@@ -54,7 +63,7 @@ describe("kayıt kipi", { timeout: 30_000 }, () => {
     expect(kullaniciVar("ikinci@ornek.test")).toBe(false);
   });
 
-  it("geçerli davet: kayıt olunur; süresi dolmuş ya da kabul edilmiş davet: olunmaz", async () => {
+  it("geçerli davet bağlantısı: kayıt olunur, davet kabul edilir ve bağlantı bir daha kullanılamaz; süresi dolmuş, kullanılmış ya da belirteçsiz: olunmaz", async () => {
     vi.stubEnv("KAYIT_KIPI", "davetle");
     const { ctx } = kiraciOlustur("Davetci");
     davetOlustur(ctx, { eposta: "uye@ornek.test", rol: "uye" });
@@ -63,10 +72,23 @@ describe("kayıt kipi", { timeout: 30_000 }, () => {
     db.update(invitations).set({ sonGecerlilik: new Date(Date.now() - 1000) }).where(eq(invitations.eposta, "suresi-dolan@ornek.test")).run();
     db.update(invitations).set({ kabulTarihi: new Date() }).where(eq(invitations.eposta, "kullanilmis@ornek.test")).run();
 
-    await kayitOl("Uye@Ornek.test");
-    expect(kullaniciVar("uye@ornek.test")).toBe(true);
+    const uyeBelirteci = belirteci("uye@ornek.test");
+    // Davet edilmiş e-posta, belirteç olmadan: reddedilir.
+    await expect(kayitOl("uye@ornek.test")).rejects.toMatchObject({ body: { code: "KAYIT_KAPALI" } });
+    // Belirteç doğru, e-posta farklı: reddedilir.
+    await expect(kayitOl("baskasi@ornek.test", uyeBelirteci)).rejects.toMatchObject({ body: { code: "KAYIT_KAPALI" } });
+    expect(kullaniciVar("baskasi@ornek.test")).toBe(false);
+
+    await kayitOl("Uye@Ornek.test", uyeBelirteci);
+    const yeni = db.select().from(user).where(eq(user.email, "uye@ornek.test")).get()!;
+    expect(db.select().from(memberships).where(eq(memberships.userId, yeni.id)).get()).toMatchObject({ tenantId: ctx.tenantId, rol: "uye" });
+    expect(db.select().from(invitations).where(eq(invitations.token, uyeBelirteci)).get()?.kabulTarihi).not.toBeNull();
+    // Kullanılmış bağlantı tekrar kullanılamaz (başka bir e-postayla da).
+    await expect(kayitOl("ikinci-uye@ornek.test", uyeBelirteci)).rejects.toMatchObject({ body: { code: "KAYIT_KAPALI" } });
+
     for (const e of ["suresi-dolan@ornek.test", "kullanilmis@ornek.test", "davetsiz@ornek.test"]) {
-      await expect(kayitOl(e), e).rejects.toMatchObject({ body: { code: "KAYIT_KAPALI" } });
+      const b = e === "davetsiz@ornek.test" ? "uydurma-belirtec" : belirteci(e);
+      await expect(kayitOl(e, b), e).rejects.toMatchObject({ body: { code: "KAYIT_KAPALI" } });
       expect(kullaniciVar(e), e).toBe(false);
     }
   });

@@ -132,3 +132,26 @@ export function medyaDosyalariniSil(yollar: string[]): void {
     }
   }
 }
+
+/**
+ * Gelen görselin ilk baytları beyan edilen türle (Meta'nın bildirdiği MIME) uyuşuyor mu? Uyuşmayan dosya satır içi
+ * gösterilmez, indirme olarak sunulur (tür yalnızca beyana dayanmasın; nosniff ve sandbox CSP'ye ek savunma).
+ */
+export function gorselImzasiUyuyor(mime: string, bas: Uint8Array): boolean {
+  const ile = (imza: number[], konum = 0) => bas.length >= konum + imza.length && imza.every((x, i) => bas[konum + i] === x);
+  if (mime === "image/jpeg") return ile([0xff, 0xd8, 0xff]);
+  if (mime === "image/png") return ile([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+  if (mime === "image/webp") return ile([0x52, 0x49, 0x46, 0x46]) && ile([0x57, 0x45, 0x42, 0x50], 8);
+  return false;
+}
+
+/** Dosyanın ilk n baytı (görsel imzası denetimi için). */
+export function dosyaBasi(tam: string, n = 12): Uint8Array {
+  const fd = fs.openSync(tam, "r");
+  try {
+    const b = Buffer.alloc(n);
+    return b.subarray(0, fs.readSync(fd, b, 0, n, 0));
+  } finally {
+    fs.closeSync(fd);
+  }
+}

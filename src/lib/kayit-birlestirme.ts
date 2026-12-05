@@ -25,16 +25,33 @@ export function etiketBirlestir(eski: readonly string[], ek: readonly string[]):
   return sonuc;
 }
 
+/** Birleştirme / güncelleme sonucu notun üst sınırı (içe aktarmada satır notu sınırıyla aynı). */
+export const NOT_AZAMI = 5000;
+export const NOT_KIRPMA_ISARETI = "(önceki notlar kırpıldı)";
+
+/** Sınırı aşan notun en eski (baştaki) kısmı atılır, başına NOT_KIRPMA_ISARETI eklenir; işaret birikmez. */
+export function notKirp(not: string): string {
+  if (not.length <= NOT_AZAMI) return not;
+  const isaret = `${NOT_KIRPMA_ISARETI}\n`;
+  const govde = not.startsWith(isaret) ? not.slice(isaret.length) : not;
+  let son = govde.slice(govde.length - (NOT_AZAMI - isaret.length));
+  // Yarım satırla başlamasın: kesim yakınındaki ilk satır sonundan sonrası alınır.
+  const satirSonu = son.indexOf("\n");
+  if (satirSonu >= 0 && satirSonu < 200 && satirSonu < son.length - 1) son = son.slice(satirSonu + 1);
+  return isaret + son;
+}
+
 /**
- * Not, mevcut notun sonuna eklenir. Gelen metin boşsa ya da mevcut notta zaten geçiyorsa not değişmez.
+ * Not, mevcut notun sonuna eklenir. Gelen metin boşsa ya da mevcut notta zaten geçiyorsa not değişmez. Sonuç
+ * NOT_AZAMI karakteri aşarsa en eski kısım kırpılır (notKirp).
  */
 export function notBirlestir(eski: string | null, ek: string | null): string | null {
   const n = ek?.trim() ?? "";
   if (!n) return eski;
   const e = eski?.trim() ?? "";
-  if (!e) return n;
+  if (!e) return notKirp(n);
   if (e.includes(n)) return eski;
-  return `${eski!.trimEnd()}\n${n}`;
+  return notKirp(`${eski!.trimEnd()}\n${n}`);
 }
 
 export type GuncellemeFarki = { onceki: Partial<AlanAnlik>; yazilan: Partial<AlanAnlik> };

@@ -7,7 +7,8 @@ import { ROL_ADLARI } from "@/lib/sabitler";
 import { davetleriListele, uyeleriListele } from "@/server/repo/calisma-alani";
 import { ayarBolumuBaglami } from "../erisim";
 import { davetiIptalEt } from "../eylemler";
-import { DavetFormu, KopyalaDugmesi, UyeCikarFormu } from "../formlar";
+import { DavetFormu, GeciciSifreFormu, KopyalaDugmesi, UyeCikarFormu } from "../formlar";
+import { SifreFormu } from "@/app/(auth)/sifre-degistir/sifre-formu";
 
 export const metadata: Metadata = { title: "Ekip ve roller · Ayarlar" };
 
@@ -44,6 +45,7 @@ export default async function EkipSayfasi() {
                 <p className="truncate text-ufak text-soluk">{u.eposta}</p>
               </div>
               <DurumRozeti ton={u.rol === "yonetici" ? "ana" : "notr"}>{ROL_ADLARI[u.rol]}</DurumRozeti>
+              {yonetici && u.userId !== ctx.userId && <GeciciSifreFormu userId={u.userId} ad={u.ad} />}
               {yonetici && u.userId !== ctx.userId && <UyeCikarFormu userId={u.userId} ad={u.ad} />}
             </li>
           ))}
@@ -91,6 +93,12 @@ export default async function EkipSayfasi() {
           </div>
         ))}
       </div>
+
+      <Kart etiket="Şifrenizi değiştirin">
+        <div className="max-w-sm px-7 py-[18px]">
+          <SifreFormu />
+        </div>
+      </Kart>
     </AyarBolumu>
   );
 }

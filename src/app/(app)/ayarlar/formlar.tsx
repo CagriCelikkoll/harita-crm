@@ -4,7 +4,7 @@ import { useActionState, useState } from "react";
 import { AyarSatiri, KaydetCubugu } from "@/components/arayuz/kart";
 import { SonucMesaji } from "@/components/bildirim";
 import { ROL_ADLARI, ROLLER } from "@/lib/sabitler";
-import { alanGuncelle, davetGonder, gelenKutusuAyarGuncelle, uyeyiCikar, type FormDurumu } from "./eylemler";
+import { alanGuncelle, davetGonder, geciciSifreTanimla, gelenKutusuAyarGuncelle, uyeyiCikar, type FormDurumu } from "./eylemler";
 
 function Durum({ durum }: { durum: FormDurumu }) {
   return (
@@ -200,6 +200,31 @@ export function UyeCikarFormu({ userId, ad }: { userId: string; ad: string }) {
         Çıkar
       </button>
       {durum.hata && <span className="ml-1 text-xs text-tehlike">{durum.hata}</span>}
+    </form>
+  );
+}
+
+/** Yönetici: üyeye geçici şifre tanımla (şifre yalnızca bir kez gösterilir). */
+export function GeciciSifreFormu({ userId, ad }: { userId: string; ad: string }) {
+  const [durum, eylem, bekliyor] = useActionState(geciciSifreTanimla, {});
+  return (
+    <form
+      action={eylem}
+      onSubmit={(e) => !confirm(`${ad} için geçici şifre tanımlansın mı? Mevcut şifresi geçersiz olur ve açık oturumları kapanır.`) && e.preventDefault()}
+      className="flex flex-wrap items-center gap-2"
+    >
+      <input type="hidden" name="userId" value={userId} />
+      <button type="submit" className="dugme dugme-kucuk" disabled={bekliyor}>
+        Geçici şifre
+      </button>
+      {durum.hata && <span className="text-xs text-tehlike">{durum.hata}</span>}
+      {durum.geciciSifre && (
+        <span className="flex flex-wrap items-center gap-2 text-xs">
+          <code className="rounded-md bg-zemin px-2 py-1 text-sm select-all">{durum.geciciSifre}</code>
+          <KopyalaDugmesi metin={durum.geciciSifre} />
+          <span className="text-soluk">{durum.tamam}</span>
+        </span>
+      )}
     </form>
   );
 }

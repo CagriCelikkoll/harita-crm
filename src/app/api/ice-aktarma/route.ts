@@ -4,6 +4,7 @@ import { NextResponse } from "next/server";
 import { ICE_AKTARMA_AZAMI_BAYT, ICE_AKTARMA_AZAMI_MB } from "@/lib/ice-aktarma";
 import { ayniKaynakMi, cokBuyuk, gecersiz, govdeOku, yasak, yetkisiz } from "@/server/api-yardimci";
 import { apiBaglami } from "@/server/oturum";
+import { KayitKuraliHatasi } from "@/server/repo/baglam";
 import { IceAktarmaHatasi, iceAktarmaBaslat } from "@/server/servisler/ice-aktarma";
 
 /** Multipart gövde: dosya sınırı + sınır çizgileri ve alan başlıkları için pay. */
@@ -24,7 +25,12 @@ export async function POST(istek: Request) {
     const sonuc = await iceAktarmaBaslat(ctx, dosya.name, new Uint8Array(await dosya.arrayBuffer()));
     return NextResponse.json(sonuc, { headers: { "Cache-Control": "no-store" } });
   } catch (hata) {
-    if (hata instanceof IceAktarmaHatasi) return gecersiz(hata.message);
+    if (hata instanceof IceAktarmaHatasi) {
+      if (hata.kod === "mesgul") return NextResponse.json({ hata: hata.message }, { status: 429, headers: { "Retry-After": "10" } });
+      return gecersiz(hata.message);
+    }
+    // Açık içe aktarma oturumu sınırı (repo/ice-aktarmalar.ts).
+    if (hata instanceof KayitKuraliHatasi) return NextResponse.json({ hata: hata.message }, { status: hata.durum });
     throw hata;
   }
 }

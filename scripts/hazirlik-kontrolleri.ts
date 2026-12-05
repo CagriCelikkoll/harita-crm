@@ -8,6 +8,7 @@ import path from "node:path";
 import type { Database } from "better-sqlite3";
 import { readMigrationFiles } from "drizzle-orm/migrator";
 import { hesapKilidiMesaji } from "../src/lib/whatsapp-api";
+import { kayitKipi } from "../src/lib/kayit-kipi";
 
 export type Sonuc = { tamam: boolean; baslik: string; cozum?: string };
 
@@ -37,6 +38,15 @@ export function ortamKontrolleri(env: Record<string, string | undefined>, envLoc
         ? hata("BETTER_AUTH_SECRET 32 karakterden kısa", `Daha uzun bir değer üretin: ${ANAHTAR_URET} (değişince herkes yeniden giriş yapar).`)
         : tamam("BETTER_AUTH_SECRET dolu"),
   );
+
+  // Canlıda kayıt herkese açık olmamalı (KAYIT_KIPI tanımsızsa canlıda zaten "davetle"; açıkça "acik" yazılmışsa uyarı).
+  if (env.NODE_ENV === "production") {
+    sonuclar.push(
+      kayitKipi(env) === "davetle"
+        ? tamam("KAYIT_KIPI davetle (kayıt yalnızca davet bağlantısıyla)")
+        : hata("KAYIT_KIPI herkese açık", "Canlıda internetteki herkes hesap açabilir. Env dosyasına KAYIT_KIPI=davetle yazın ya da satırı silin."),
+    );
+  }
 
   let uygulamaAdresi: URL | null = null;
   try {

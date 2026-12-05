@@ -1,15 +1,17 @@
 "use server";
 import { revalidatePath } from "next/cache";
 import { notFound } from "next/navigation";
+import { randomInt } from "node:crypto";
+import { hashPassword } from "better-auth/crypto";
 import { z } from "zod";
 import { ROLLER, ROL_ADLARI } from "@/lib/sabitler";
 import { postaciAl } from "@/server/eposta/postaci";
 import { sayfaBaglami } from "@/server/oturum";
 import { YetkiHatasi } from "@/server/repo/baglam";
-import { calismaAlaniGuncelle, davetIptal, davetOlustur, uyeCikar } from "@/server/repo/calisma-alani";
+import { calismaAlaniGuncelle, davetIptal, davetOlustur, uyeCikar, uyeyeGeciciSifreTanimla } from "@/server/repo/calisma-alani";
 import { iletiAyarlariGuncelle } from "@/server/repo/ileti-ayarlari";
 
-export type FormDurumu = { hata?: string; tamam?: string; baglanti?: string };
+export type FormDurumu = { hata?: string; tamam?: string; baglanti?: string; geciciSifre?: string };
 
 const yetkiMesaji = (h: unknown): FormDurumu => {
   if (h instanceof YetkiHatasi) return { hata: h.message };
@@ -110,4 +112,34 @@ export async function uyeyiCikar(_o: FormDurumu, formData: FormData): Promise<Fo
   }
   revalidatePath("/ayarlar", "layout");
   return { tamam: "Üye çıkarıldı." };
+}
+
+// Karışabilecek karakterler (0/O, 1/l/I) yok; 14 karakter ≈ 80 bit.
+const SIFRE_KARAKTERLERI = "abcdefghjkmnpqrstuvwxyzABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+
+/**
+ * Yönetici bir üyeye geçici şifre tanımlar (e-posta altyapısı gerekmez). Şifre yalnızca bu yanıtta bir kez gösterilir;
+ * üyenin oturumları kapanır, ilk girişte yeni şifre belirlemesi istenir.
+ */
+export async function geciciSifreTanimla(_o: FormDurumu, formData: FormData): Promise<FormDurumu> {
+  const { ctx } = await sayfaBaglami();
+  const sifre = Array.from({ length: 14 }, () => SIFRE_KARAKTERLERI[randomInt(SIFRE_KARAKTERLERI.length)]).join("");
+  let sonuc;
+  try {
+    sonuc = uyeyeGeciciSifreTanimla(ctx, String(formData.get("userId")), await hashPassword(sifre));
+  } catch (h) {
+    return yetkiMesaji(h);
+  }
+  switch (sonuc) {
+    case "tamam":
+      return { tamam: "Geçici şifre tanımlandı; üyenin açık oturumları kapatıldı. Şifreyi üyeye güvenli bir yoldan iletin, bir daha gösterilmez.", geciciSifre: sifre };
+    case "kendisi":
+      return { hata: "Kendi şifrenizi aşağıdaki \"Şifrenizi değiştirin\" bölümünden değiştirin." };
+    case "baska-alan":
+      return { hata: "Bu kişi başka bir çalışma alanına da üye; şifresini yalnızca kendisi değiştirebilir." };
+    case "hesap-yok":
+      return { hata: "Bu kişinin e-posta ve şifreyle giriş hesabı yok." };
+    default:
+      notFound();
+  }
 }

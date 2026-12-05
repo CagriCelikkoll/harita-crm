@@ -2,8 +2,9 @@
 // ilk çalışma alanı kurulumu ve davet kabulü. Hepsi oturumdan doğrulanmış userId alır.
 import { and, asc, eq, gt, isNull } from "drizzle-orm";
 import { db } from "../../db";
-import { invitations, memberships, tenants, user } from "../../db/schema";
+import { geciciSifreler, invitations, memberships, tenants, user } from "../../db/schema";
 import { _baglamDamgala, type TenantContext } from "../baglam";
+import { kayitKipi } from "@/lib/kayit-kipi";
 import { varsayilanKota } from "./kota";
 
 export function kullaniciUyelikleri(userId: string) {
@@ -58,20 +59,21 @@ export function calismaAlaniKur(userId: string, ad: string): TenantContext {
 }
 
 // --- Kayıt kipi (Better Auth kullanıcı oluşturma kancası, src/server/auth.ts) ---
-// KAYIT_KIPI=acik (varsayılan; geliştirme ve testler): herkes kayıt olup kendi çalışma alanını kurabilir.
-// KAYIT_KIPI=davetle (canlı): yalnızca (a) hiç kullanıcı yokken ILK_YONETICI_EPOSTASI ile, ya da (b) geçerli
-// (kabul edilmemiş, süresi dolmamış) bir daveti olan e-postayla kayıt olunur. İnternete açık alan adında yabancıların
+// KAYIT_KIPI=acik (tanımsızsa geliştirme ve testlerde varsayılan): herkes kayıt olup kendi çalışma alanını kurabilir.
+// KAYIT_KIPI=davetle (canlı; tanımsızsa NODE_ENV=production iken varsayılan): yalnızca (a) hiç kullanıcı yokken
+// ILK_YONETICI_EPOSTASI ile, ya da (b) geçerli (kabul edilmemiş, süresi dolmamış) davet BAĞLANTISIYLA (belirteç) ve
+// davetteki e-postanın aynısıyla kayıt olunur; e-postaya davet gönderilmiş olması tek başına yetmez (belirteçsiz kayıt
+// davetli e-postayla da reddedilir). Kayıt olunca davet hemen kabul edilir ve bağlantı geçersizleşir (auth.ts). İnternete açık alan adında yabancıların
 // hesap açıp çalışma alanı kurmasını (ve Places kotası harcamasını) önler. İlk yönetici adresi tanımlı değilse ilk
 // kayıt da reddedilir: kurulum ile ilk girişin arasındaki boşlukta başkası yönetici olamaz.
 
 type Ortam = Readonly<Record<string, string | undefined>>;
-export type KayitKipi = "acik" | "davetle";
-export const kayitKipi = (ortam: Ortam = process.env): KayitKipi =>
-  ortam.KAYIT_KIPI?.trim().toLowerCase() === "davetle" ? "davetle" : "acik";
+export { kayitKipi, type KayitKipi } from "@/lib/kayit-kipi";
 
 export type KayitKarari = { izinli: true } | { izinli: false; mesaj: string };
 
-export function kayitIzni(eposta: string, ortam: Ortam = process.env, simdi = new Date()): KayitKarari {
+/** belirtec: davet bağlantısındaki belirteç (kayıt isteğinin x-davet-belirteci başlığı); davetle kipinde zorunlu. */
+export function kayitIzni(eposta: string, ortam: Ortam = process.env, simdi = new Date(), belirtec?: string | null): KayitKarari {
   if (kayitKipi(ortam) === "acik") return { izinli: true };
   const e = eposta.trim().toLowerCase();
   const kullaniciVar = Boolean(db.select({ id: user.id }).from(user).limit(1).get());
@@ -80,13 +82,16 @@ export function kayitIzni(eposta: string, ortam: Ortam = process.env, simdi = ne
     if (!ilk) return { izinli: false, mesaj: "Kayıt kapalı: sunucuda ILK_YONETICI_EPOSTASI tanımlı değil." };
     return e === ilk ? { izinli: true } : { izinli: false, mesaj: "Kayıt yalnızca davetle yapılabilir." };
   }
+  const red: KayitKarari = { izinli: false, mesaj: "Kayıt yalnızca davet bağlantısıyla yapılabilir. Yöneticinizden davet isteyin." };
+  if (!belirtec) return red;
   const davet = db
-    .select({ id: invitations.id })
+    .select({ eposta: invitations.eposta })
     .from(invitations)
-    .where(and(eq(invitations.eposta, e), isNull(invitations.kabulTarihi), gt(invitations.sonGecerlilik, simdi)))
-    .limit(1)
+    .where(and(eq(invitations.token, belirtec), isNull(invitations.kabulTarihi), gt(invitations.sonGecerlilik, simdi)))
     .get();
-  return davet ? { izinli: true } : { izinli: false, mesaj: "Kayıt yalnızca davetle yapılabilir. Yöneticinizden davet isteyin." };
+  if (!davet) return { izinli: false, mesaj: "Davet bağlantısı geçersiz, kullanılmış veya süresi dolmuş. Yöneticinizden yeni davet isteyin." };
+  if (davet.eposta !== e) return { izinli: false, mesaj: `Bu davet ${davet.eposta} adresi için; kayıtta aynı e-postayı kullanın.` };
+  return { izinli: true };
 }
 
 export function davetBilgisi(token: string) {
@@ -129,4 +134,16 @@ export function davetKabulEt(token: string, userId: string): DavetSonucu {
     tx.update(invitations).set({ kabulTarihi: new Date() }).where(eq(invitations.id, davet.id)).run();
     return { durum: "kabul", tenantId: davet.tenantId };
   });
+}
+
+// --- Geçici şifre (Ayarlar > Ekip; repo/calisma-alani.ts uyeyeGeciciSifreTanimla) ---
+
+/** Kullanıcı yöneticinin tanımladığı geçici şifreyle mi giriyor (yeni şifre belirlemeden uygulamaya giremez)? */
+export function sifreDegistirmeli(userId: string): boolean {
+  return Boolean(db.select({ u: geciciSifreler.userId }).from(geciciSifreler).where(eq(geciciSifreler.userId, userId)).get());
+}
+
+/** Kullanıcı kendi şifresini değiştirdi: geçici şifre işareti kalkar. */
+export function geciciSifreyiKaldir(userId: string): void {
+  db.delete(geciciSifreler).where(eq(geciciSifreler.userId, userId)).run();
 }
