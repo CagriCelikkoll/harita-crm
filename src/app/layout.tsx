@@ -1,5 +1,6 @@
 import type { Metadata, Viewport } from "next";
 import { IBM_Plex_Mono, IBM_Plex_Sans } from "next/font/google";
+import { DemoBandi } from "@/components/demo-bandi";
 import { RENK } from "@/lib/renk-belirtecleri";
 import "./globals.css";
 
@@ -32,7 +33,10 @@ export const viewport: Viewport = { width: "device-width", initialScale: 1, inte
 export default function RootLayout({ children }: LayoutProps<"/">) {
   return (
     <html lang="tr" className={`${plex.variable} ${plexMono.variable} h-full antialiased`}>
-      <body className="min-h-full font-sans">{children}</body>
+      <body className="min-h-full font-sans">
+        <DemoBandi />
+        {children}
+      </body>
     </html>
   );
 }

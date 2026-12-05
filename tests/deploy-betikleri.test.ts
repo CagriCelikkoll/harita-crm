@@ -55,7 +55,11 @@ afterEach(() => {
   for (const d of geciciler.splice(0)) fs.rmSync(d, { recursive: true, force: true });
 });
 
-function guncelleCalistir(derlemeHata: "" | "ilk" | "hepsi") {
+/**
+ * canliDizin: "kok" → betiğin canlı klasör denetimi bu deponun kökünü canlı sayar (normal akış testleri);
+ * "varsayilan" → test kancası verilmez, /opt/harita-crm beklenir. uygulamaDizini: UYGULAMA_DIZINI değeri.
+ */
+function guncelleCalistir(derlemeHata: "" | "ilk" | "hepsi", s: { canliDizin?: "kok" | "varsayilan"; uygulamaDizini?: string } = {}) {
   const dizin = fs.mkdtempSync(path.join(os.tmpdir(), "guncelle-"));
   geciciler.push(dizin);
   const sahte = path.join(dizin, "bin");
@@ -76,9 +80,16 @@ function guncelleCalistir(derlemeHata: "" | "ilk" | "hepsi") {
     DERLEME_HATA: derlemeHata,
   };
   delete env.UYGULAMA_DIZINI;
+  delete env.GUNCELLE_TEST_CANLI_DIZIN;
+  if (s.uygulamaDizini) env.UYGULAMA_DIZINI_TEST = s.uygulamaDizini;
+  const canli = (s.canliDizin ?? "kok") === "kok" ? `export GUNCELLE_TEST_CANLI_DIZIN="$KOK_GERCEK"` : "";
+  const uygulama = s.uygulamaDizini ? `export UYGULAMA_DIZINI="$(yol "$UYGULAMA_DIZINI_TEST")"` : "";
   const komut = `${YOL}
 export KAYIT="$(yol "$KAYIT")" SAYAC="$(yol "$SAYAC")"
-echo "kok [$(cd "$(yol "$KOK_DIZIN")" && pwd)]" >> "$KAYIT"
+KOK_GERCEK="$(cd "$(yol "$KOK_DIZIN")" && pwd)"
+echo "kok [$KOK_GERCEK]" >> "$KAYIT"
+${canli}
+${uygulama}
 export PATH="$(yol "$SAHTE_DIZIN"):$PATH"
 exec bash "$(yol "$BETIK")"`;
   // Girdi bir terminal gibi doludur: derleme bunu okursa menü açılabilirdi demektir.
@@ -120,6 +131,25 @@ describe("deploy betikleri", { timeout: SURE }, () => {
     expect(reset).toBeGreaterThan(-1);
     expect(baslat).toBeGreaterThan(reset);
     expect(cikti).toContain("Eski sürüm çalışıyor");
+  });
+
+  it.skipIf(!bashVar)("/opt/harita-crm dışındaki bir kopyadan (ör. demo) çalıştırılınca hiçbir servise dokunmadan durur", () => {
+    const { durum, cikti, satirlar } = guncelleCalistir("", { canliDizin: "varsayilan" });
+    expect(durum).toBe(1);
+    expect(cikti).toContain("yalnızca /opt/harita-crm kurulumunda çalışır");
+    expect(cikti).toContain("Hiçbir servise dokunulmadı");
+    // Yalnızca testin kendi "kok" satırı: git, npm, systemctl hiç çağrılmadı.
+    expect(satirlar).toHaveLength(1);
+    expect(satirlar[0]).toMatch(/^kok \[/);
+  });
+
+  it.skipIf(!bashVar)("UYGULAMA_DIZINI canlı klasör dışını gösterirse de durur", () => {
+    const baska = fs.mkdtempSync(path.join(os.tmpdir(), "harita-demo-"));
+    geciciler.push(baska);
+    const { durum, cikti, satirlar } = guncelleCalistir("", { uygulamaDizini: baska });
+    expect(durum).toBe(1);
+    expect(cikti).toContain("Hiçbir servise dokunulmadı");
+    expect(satirlar).toHaveLength(1);
   });
 
   it.skipIf(!bashVar)("eski sürüm de derlenemezse servisler yine de başlatılır", () => {

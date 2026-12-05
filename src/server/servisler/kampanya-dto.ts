@@ -1,4 +1,5 @@
 // Kampanya ve kuyruk satırlarının istemciye giden biçimi (alıcı adresi içermez).
+import { demoGonderimiMi } from "@/lib/demo";
 import { kaliteOnayNotu } from "@/lib/kalite-onay";
 import type { KampanyaDurumu, KuyrukKanali, MesajDurumu } from "@/lib/mesajlasma";
 import type { Kalite } from "@/lib/whatsapp-api";
@@ -72,13 +73,17 @@ export const kampanyaDto = (
 });
 
 type MesajSatiri = ReturnType<typeof kampanyaMesajlari>["mesajlar"][number];
-export type MesajDto = Omit<MesajSatiri, "sonrakiDeneme" | "gonderimTarihi"> & {
+export type MesajDto = Omit<MesajSatiri, "sonrakiDeneme" | "gonderimTarihi" | "saglayiciKimligi"> & {
   sonrakiDeneme: string | null;
   gonderimTarihi: string | null;
+  /** Demo ortamında simüle edilen gönderim (Meta'ya gitmedi; lib/demo.ts). Yalnızca öyleyse alan bulunur. */
+  demo?: true;
 };
 
-export const mesajDto = (m: MesajSatiri): MesajDto => ({
+/** Sağlayıcı kimliği istemciye gitmez; yalnızca demo gönderimi işareti türetilir. */
+export const mesajDto = ({ saglayiciKimligi, ...m }: MesajSatiri): MesajDto => ({
   ...m,
   sonrakiDeneme: m.sonrakiDeneme?.toISOString() ?? null,
   gonderimTarihi: m.gonderimTarihi?.toISOString() ?? null,
+  ...(demoGonderimiMi(saglayiciKimligi) ? { demo: true as const } : {}),
 });

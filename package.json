@@ -28,7 +28,8 @@
     "demo": "node --import tsx scripts/demo.ts",
     "demo:isci": "node --conditions=react-server --import tsx scripts/demo-isci.ts",
     "demo:kota": "tsx scripts/demo-kota.ts",
-    "demo:webhook": "node --conditions=react-server --import tsx scripts/demo-webhook.ts"
+    "demo:webhook": "node --conditions=react-server --import tsx scripts/demo-webhook.ts",
+    "demo-veri": "node --conditions=react-server --import tsx scripts/demo-veri.ts"
   },
   "dependencies": {
     "@better-auth/drizzle-adapter": "^1.7.7",

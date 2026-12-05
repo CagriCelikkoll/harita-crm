@@ -277,6 +277,8 @@ export type SohbetMesajiDto = {
   yanit: { id: string | null; yon: MesajYonu | null; ozet: string } | null;
   tarih: string;
   surum: number;
+  /** Demo ortamında simüle edilen gönderim (Meta'ya gitmedi; lib/demo.ts). Yalnızca öyleyse alan bulunur. */
+  demo?: true;
 };
 
 export type SohbetNotuDto = { id: string; kullanici: string | null; metin: string; tarih: string };

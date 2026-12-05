@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Tek komutluk güncelleme: sudo bash /opt/harita-crm/deploy/guncelle.sh [--zorla]
 # Hangi klasörden çağrılırsa çağrılsın çalışır: uygulama klasörü, betiğin bulunduğu deploy/ klasörünün üst klasörüdür
-# (UYGULAMA_DIZINI ile değiştirilebilir). /opt/harita-crm 750 ve harita sahibi olduğu için yönetici kullanıcı oraya
+# ve /opt/harita-crm olmalıdır; değilse (ör. demo kopyası) hiçbir şeye dokunmadan durur. /opt/harita-crm 750 ve harita sahibi olduğu için yönetici kullanıcı oraya
 # "cd" yapamaz; tam yolla çağırmak yeterlidir.
 #
 # Sırayla:
@@ -29,6 +29,18 @@ VERI_DIZINI="${VERI_DIZINI:-/var/lib/harita-crm}"
 SAGLIK_ADRESI="${SAGLIK_ADRESI:-http://127.0.0.1:3000/api/saglik}"
 ZORLA=0
 [ "${1:-}" = "--zorla" ] && ZORLA=1
+
+# Yalnızca canlı kurulum: servis adları (harita-web, harita-worker) ve VERI_DIZINI sabit olduğu için başka bir klasörden
+# (ör. demo kopyası /opt/harita-demo) çalıştırılan betik CANLI servisleri durdururdu. Betiğin kendi klasörü de uygulama
+# klasörü de /opt/harita-crm değilse hiçbir şeye dokunmadan durur (sudo denetiminden de önce).
+# GUNCELLE_TEST_CANLI_DIZIN yalnızca tests/deploy-betikleri.test.ts içindir (sudo ortam değişkenlerini zaten taşımaz).
+CANLI_DIZIN="${GUNCELLE_TEST_CANLI_DIZIN:-/opt/harita-crm}"
+UYGULAMA_GERCEK="$(readlink -f -- "$UYGULAMA_DIZINI" 2>/dev/null || printf '%s' "$UYGULAMA_DIZINI")"
+if [ "$BETIK_KOKU" != "$CANLI_DIZIN" ] || [ "$UYGULAMA_GERCEK" != "$CANLI_DIZIN" ]; then
+  echo "HATA: Bu betik yalnızca $CANLI_DIZIN kurulumunda çalışır (betik klasörü: $BETIK_KOKU, uygulama klasörü: $UYGULAMA_GERCEK)." >&2
+  echo "Hiçbir servise dokunulmadı. Demo ortamı için docs/DEMO-KURULUM.md 9. adımı kullanın." >&2
+  exit 1
+fi
 
 if [ "$(id -u)" -ne 0 ]; then
   echo "Bu script sudo ile çalıştırılmalı: sudo bash $UYGULAMA_DIZINI/deploy/guncelle.sh" >&2

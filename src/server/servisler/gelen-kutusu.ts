@@ -98,6 +98,7 @@ import { sistemOlayiEkle } from "../repo/olaylar";
 import { baglantiGetir, baglantilariListele, hesapKilidiYaz, sonHataYaz } from "../repo/whatsapp-baglantilari";
 import { whatsappIzniAyarla, whatsappKisisiGetir, whatsappYokIsaretle } from "../repo/whatsapp-kisileri";
 import { sablonGetir } from "../repo/whatsapp-sablonlari";
+import { demoGonderimiMi } from "@/lib/demo";
 import { GraphHatasi, whatsappApiIstemcisi } from "../whatsapp-api";
 import { GidenMedyaHatasi, gidenMedyaDogrula } from "./giden-medya";
 import { engelSorgusuOlustur, gunlukSinir, ticariIletiEksikleri } from "./ileti";
@@ -165,6 +166,7 @@ export function mesajDto(m: SohbetMesajiSatiri): SohbetMesajiDto {
       : null,
     tarih: m.tarih.toISOString(),
     surum: m.surum,
+    ...(demoGonderimiMi(m.wamid) ? { demo: true as const } : {}),
   };
 }
 

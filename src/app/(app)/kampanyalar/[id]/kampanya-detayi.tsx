@@ -33,6 +33,7 @@ import {
   type MesajDurumu,
   type TeslimSuzgeci,
 } from "@/lib/mesajlasma";
+import { DEMO_GONDERILDI } from "@/lib/demo";
 import { kisiTeslimDurumu, teslimKartlari } from "@/lib/kampanya-gorunumu";
 import { GOOGLE_ADSIZ } from "@/lib/sabitler";
 import type { KampanyaDto, MesajDto } from "@/server/servisler/kampanya-dto";
@@ -486,7 +487,7 @@ const TESLIM_ROZETI: Record<"delivered" | "read" | "failed", RozetTonu> = { deli
 /** Alıcının durumu: Meta'dan teslim edildi / okundu / teslim edilemedi bildirimi geldiyse o, yoksa mesaj durumu. */
 function KisiDurumu({ m }: { m: MesajDto }) {
   const t = kisiTeslimDurumu(m.teslimDurumu, m.teslimHataKodu);
-  if (!t) return <DurumRozeti ton={ROZET[m.durum]}>{MESAJ_DURUM_ADLARI[m.durum]}</DurumRozeti>;
+  if (!t) return <DurumRozeti ton={ROZET[m.durum]}>{m.demo && m.durum === "gonderildi" ? DEMO_GONDERILDI : MESAJ_DURUM_ADLARI[m.durum]}</DurumRozeti>;
   return (
     <span className="flex flex-col items-start gap-0.5">
       <DurumRozeti ton={TESLIM_ROZETI[t.durum]}>{t.ad}</DurumRozeti>

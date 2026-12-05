@@ -29,7 +29,7 @@ export async function PUT(istek: Request, { params }: RouteContext<"/api/ayarlar
     if (sonuc.webhookAnahtari) webhookAdresi = `${uygulamaAdresi()}/api/webhook/sms/${sonuc.webhookAnahtari}`;
   } catch (hata) {
     if (hata instanceof YetkiHatasi) return yasak(hata.message);
-    if (hata instanceof SaglayiciHatasi) return gecersiz(hata.message);
+    if (hata instanceof SaglayiciHatasi) return hata.durumKodu === 403 ? yasak(hata.message) : gecersiz(hata.message);
     throw hata;
   }
   return NextResponse.json({ ayarlar: mesajlasmaAyarlariDto(ctx), webhookAdresi }, { headers: BASLIK });

@@ -348,6 +348,7 @@ export function kampanyaMesajlari(ctx: TenantContext, id: string, f: { sayfa?: n
       sandboxIcerik: messageQueue.sandboxIcerik,
       teslimDurumu: messageQueue.teslimDurumu,
       teslimHataKodu: messageQueue.teslimHataKodu,
+      saglayiciKimligi: messageQueue.saglayiciKimligi,
     })
     .from(messageQueue)
     .innerJoin(leads, and(eq(leads.id, messageQueue.leadId), eq(leads.tenantId, messageQueue.tenantId)))

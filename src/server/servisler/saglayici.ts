@@ -1,7 +1,10 @@
 // Sağlayıcı kimlik bilgileri: doğrulama, şifreleyerek kaydetme, gönderim için çözme, test gönderimi.
 // Kimlik bilgileri bu modülden dışarı (API yanıtına) hiçbir zaman çıkmaz.
+// Demo ortamında (DEMO_MODU=1) gerçek SMS/SMTP adaptörü HİÇ kurulmaz: Netgsm ve SMTP'ye giden her yol (kampanya
+// gönderimi, test gönderimi, kayıttaki SMTP DNS denetimi) bu modülden geçer; gönderimler sandbox'ta simüle edilir.
 import { randomBytes } from "node:crypto";
 import { z } from "zod";
+import { DEMO_KAPALI, demoModu } from "@/lib/demo";
 import { SMTP_IZINLI_PORTLAR, TEST_GONDERIM_SAATLIK_SINIR, type Kanal } from "@/lib/mesajlasma";
 import { gunAnahtari, gunIciDakika } from "@/lib/zaman";
 import type { TenantContext } from "../repo/baglam";
@@ -55,6 +58,11 @@ export const NetgsmGirdisi = z
 /** Test kancaları: DNS çözücü, SMTP taşıyıcısı ve Netgsm HTTP istemcisi. */
 export type SaglayiciSecenekleri = { cozucu?: Cozucu; smtp?: SmtpSecenekleri; netgsm?: NetgsmSecenekleri };
 
+/** Demo ortamında sağlayıcı ayarları ve test gönderimi kapalı (istekler src/proxy.ts'te de 403 alır). */
+function demoDegilse() {
+  if (demoModu()) throw new SaglayiciHatasi(`${DEMO_KAPALI}: SMS ve e-posta sağlayıcıları kullanılamaz.`, 403);
+}
+
 /** SMS ret webhook anahtarının veritabanında tutulan özeti. */
 export const webhookOzeti = (anahtar: string) => hmac(imzaAnahtari("webhook"), anahtar).toString("hex");
 
@@ -69,6 +77,7 @@ export async function saglayiciBilgisiKaydet(
   girdi: unknown,
   secenek: SaglayiciSecenekleri & { webhookYenile?: boolean } = {},
 ): Promise<{ webhookAnahtari?: string }> {
+  demoDegilse();
   if (kanal === "eposta") {
     await smtpKaydet(ctx, girdi, secenek);
     return {};
@@ -95,8 +104,9 @@ async function smtpKaydet(ctx: TenantContext, girdi: unknown, secenek: Saglayici
   saglayiciKaydet(ctx, "eposta", "smtp", sifrele(bilgi, ctx.tenantId, "eposta"));
 }
 
-/** Kanalın gerçek sağlayıcısı; tanımlı değilse null. */
+/** Kanalın gerçek sağlayıcısı; tanımlı değilse (ya da demo ortamındaysa) null. */
 export function gercekSaglayici(ctx: TenantContext, kanal: Kanal, secenek: SaglayiciSecenekleri = {}): MessageProvider | null {
+  if (demoModu()) return null;
   const kayit = saglayiciSifreliGetir(ctx, kanal);
   if (!kayit) return null;
   if (kanal === "eposta" && kayit.saglayici === "smtp") {
@@ -109,7 +119,7 @@ export function gercekSaglayici(ctx: TenantContext, kanal: Kanal, secenek: Sagla
   return null;
 }
 
-/** Gönderimde kullanılacak sağlayıcı: sandbox kampanyada (ya da sağlayıcı yoksa) her zaman sandbox. */
+/** Gönderimde kullanılacak sağlayıcı: sandbox kampanyada (ya da sağlayıcı yoksa, demo ortamında) her zaman sandbox. */
 export function saglayiciAl(ctx: TenantContext, kanal: Kanal, sandbox: boolean, secenek: SaglayiciSecenekleri = {}): MessageProvider {
   return (sandbox ? null : gercekSaglayici(ctx, kanal, secenek)) ?? new SandboxSaglayici(kanal);
 }
@@ -127,6 +137,7 @@ function testSiniri(ctx: TenantContext, kanal: Kanal, simdi: Date) {
  * TEST_GONDERIM_SAATLIK_SINIR.
  */
 export async function testGonder(ctx: TenantContext, kanal: Kanal, secenek: SaglayiciSecenekleri = {}, simdi = new Date()) {
+  demoDegilse();
   const kayit = saglayiciSifreliGetir(ctx, kanal);
   if (!kayit) throw new SaglayiciHatasi(kanal === "eposta" ? "Önce SMTP bilgilerini kaydedin." : "Önce Netgsm bilgilerini kaydedin.");
   const ayar = iletiAyarlariGetir(ctx);

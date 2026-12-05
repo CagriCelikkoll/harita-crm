@@ -57,6 +57,7 @@ import {
   type SohbetCipi,
   type SohbetOzetiDto,
 } from "@/lib/gelen-kutusu";
+import { DEMO_GONDERILDI } from "@/lib/demo";
 import { gecikmeliGonderici, type Bekleyen, type GecikmeliGonderici } from "@/lib/geri-al";
 import { hazirCevapDoldur, yanitaEkle } from "@/lib/hazir-cevaplar";
 import { GELEN_KUTUSU_TERCIH_ALANLARI, tarayiciDeposu, tercihAnahtari, tercihOku, tercihYaz } from "@/lib/liste-tercihi";
@@ -895,6 +896,12 @@ function TeslimIsareti({ m }: { m: SohbetMesajiDto }) {
       </span>
     );
   if (d === "belirsiz") return <span className="font-semibold text-uyari">{TESLIM_ADLARI.belirsiz}</span>;
+  if (m.demo && d === "gonderildi")
+    return (
+      <span className="text-soluk" title={DEMO_GONDERILDI}>
+        ✓ demo
+      </span>
+    );
   const isaret = d === "read" ? "✓✓" : d === "delivered" ? "✓✓" : "✓";
   return (
     <span className={d === "read" ? "text-okundu" : "text-soluk"} title={TESLIM_ADLARI[d] ?? d} aria-label={TESLIM_ADLARI[d] ?? d}>
