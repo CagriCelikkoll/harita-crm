@@ -45,7 +45,8 @@ export default async function EkipSayfasi() {
                 <p className="truncate text-ufak text-soluk">{u.eposta}</p>
               </div>
               <DurumRozeti ton={u.rol === "yonetici" ? "ana" : "notr"}>{ROL_ADLARI[u.rol]}</DurumRozeti>
-              {yonetici && u.userId !== ctx.userId && <GeciciSifreFormu userId={u.userId} ad={u.ad} />}
+              {/* Geçici şifre yalnızca üyelere; yöneticinin şifresini yalnızca kendisi değiştirir (sunucu da denetler). */}
+              {yonetici && u.userId !== ctx.userId && u.rol !== "yonetici" && <GeciciSifreFormu userId={u.userId} ad={u.ad} />}
               {yonetici && u.userId !== ctx.userId && <UyeCikarFormu userId={u.userId} ad={u.ad} />}
             </li>
           ))}

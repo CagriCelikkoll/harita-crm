@@ -267,12 +267,23 @@ function aliciTuruCoz(metin: string, varsayilan: AliciTuru | null): AliciTuru | 
   return null;
 }
 
-function tarihCoz(metin: string, simdi: Date): Date | null | "gecersiz" | "gelecek" {
+/** Excel seri numarası (1900 takvimi): 36526 = 2000-01-01, 73050 = 2099-12-31. Bu aralık dışı sayı tarih sayılmaz. */
+const EXCEL_SERI_EN_AZ = 36526;
+const EXCEL_SERI_EN_COK = 73050;
+const EXCEL_SIFIR_GUNU = Date.UTC(1899, 11, 30);
+
+function tarihCoz(metin: string, simdi: Date): Date | null | "gecersiz" | "seri-disi" | "gelecek" {
   const s = metin.trim();
   if (!s) return null;
   let m = /^(\d{4})-(\d{1,2})-(\d{1,2})/.exec(s);
   let [y, a, g] = m ? [+m[1], +m[2], +m[3]] : [0, 0, 0];
-  if (!m) {
+  if (!m && /^\d+(\.\d+)?$/.test(s)) {
+    // Tarih biçimi verilmemiş Excel hücresi seri numara olarak gelir (ör. 46361 ya da saatli 46361.5).
+    const seri = Math.floor(Number(s));
+    if (seri < EXCEL_SERI_EN_AZ || seri > EXCEL_SERI_EN_COK) return "seri-disi";
+    const gun = new Date(EXCEL_SIFIR_GUNU + seri * 86_400_000);
+    [y, a, g] = [gun.getUTCFullYear(), gun.getUTCMonth() + 1, gun.getUTCDate()];
+  } else if (!m) {
     m = /^(\d{1,2})[./](\d{1,2})[./](\d{4})$/.exec(s);
     if (!m) return "gecersiz";
     [g, a, y] = [+m[1], +m[2], +m[3]];
@@ -348,12 +359,15 @@ function satirDogrula(
     if (!kaynak) return sorun(hamKaynak ? "İzin kaynağı anlaşılamadı" : "İzin kaynağı yok");
     const tarih = tarihCoz(d("izinTarihi"), simdi);
     if (tarih === "gecersiz") return sorun("İzin tarihi geçersiz (GG.AA.YYYY ya da YYYY-AA-GG)");
+    if (tarih === "seri-disi") return sorun("İzin tarihi geçersiz (GG.AA.YYYY ya da YYYY-AA-GG); Excel'de hücreyi tarih biçimine çevirin");
     if (tarih === "gelecek") return sorun("İzin tarihi gelecekte olamaz");
     if (b.bicim === "google" && aliciTuru === "bireysel" && !s.iysBeyani) {
       // Google Kişiler (plan D2): bireysel kişide İYS beyanı yoksa izin hiç yazılmaz; kişi izinsiz eklenir.
       uyari = "İYS beyanı gerekli: kişi eklendi, WhatsApp izni yazılmadı";
     } else {
-      izinBilgisi = { izin: "var", kaynak, tarih: tarih ?? simdi, iysBeyani: aliciTuru === "bireysel" && s.iysBeyani };
+      // Dosyadaki gün İstanbul öğlesi (09:00 UTC) olarak okunur; bugünün tarihi öğleden önce içe aktarılırsa bu an
+      // henüz gelmemiştir: kaydedilen izin anı şimdiden ileride olmasın.
+      izinBilgisi = { izin: "var", kaynak, tarih: tarih && tarih <= simdi ? tarih : simdi, iysBeyani: aliciTuru === "bireysel" && s.iysBeyani };
       geriyeDonuk = Boolean(tarih && tarih.toISOString().slice(0, 10) < gunAnahtari(simdi));
     }
   }

@@ -97,25 +97,27 @@ export function davetIptal(ctx: TenantContext, id: string): boolean {
   );
 }
 
-export type GeciciSifreSonucu = "tamam" | "bulunamadi" | "kendisi" | "baska-alan" | "hesap-yok";
+export type GeciciSifreSonucu = "tamam" | "bulunamadi" | "kendisi" | "yonetici" | "baska-alan" | "hesap-yok";
 
 /**
  * Yönetici, bu çalışma alanındaki başka bir kullanıcıya geçici şifre tanımlar (şifre özeti çağırandan; e-posta altyapısı
  * yok). Kullanıcının tüm oturumları kapanır; ilk girişte yeni şifre belirlemesi istenir (gecici_sifreler).
  * Başka bir çalışma alanına da üye olan kullanıcının şifresi değiştirilemez: bir alanın yöneticisi başka alandaki
- * hesabı ele geçiremesin. Kendi şifresi için Ayarlar'daki şifre değiştirme kullanılır.
+ * hesabı ele geçiremesin. Başka bir yöneticinin şifresi de değiştirilemez: eşit yetkili yönetici geçici şifreyle
+ * diğerinin hesabına girip kendi seçtiği şifreyi koyamasın. Kendi şifresi için Ayarlar'daki şifre değiştirme kullanılır.
  */
 export function uyeyeGeciciSifreTanimla(ctx: TenantContext, userId: string, sifreOzeti: string, simdi = new Date()): GeciciSifreSonucu {
   yoneticiOlmali(ctx);
   if (userId === ctx.userId) return "kendisi";
   return db.transaction((tx) => {
     const uye = tx
-      .select({ ad: user.name })
+      .select({ ad: user.name, rol: memberships.rol })
       .from(memberships)
       .innerJoin(user, eq(user.id, memberships.userId))
       .where(and(eq(memberships.tenantId, ctx.tenantId), eq(memberships.userId, userId)))
       .get();
     if (!uye) return "bulunamadi";
+    if (uye.rol === "yonetici") return "yonetici";
     const baskaAlan = tx
       .select({ n: count() })
       .from(memberships)

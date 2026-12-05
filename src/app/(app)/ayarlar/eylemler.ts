@@ -135,6 +135,8 @@ export async function geciciSifreTanimla(_o: FormDurumu, formData: FormData): Pr
       return { tamam: "Geçici şifre tanımlandı; üyenin açık oturumları kapatıldı. Şifreyi üyeye güvenli bir yoldan iletin, bir daha gösterilmez.", geciciSifre: sifre };
     case "kendisi":
       return { hata: "Kendi şifrenizi aşağıdaki \"Şifrenizi değiştirin\" bölümünden değiştirin." };
+    case "yonetici":
+      return { hata: "Yöneticiler için kullanılamaz; yöneticinin şifresini yalnızca kendisi değiştirebilir." };
     case "baska-alan":
       return { hata: "Bu kişi başka bir çalışma alanına da üye; şifresini yalnızca kendisi değiştirebilir." };
     case "hesap-yok":

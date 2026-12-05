@@ -35,8 +35,12 @@ export const auth = betterAuth({
         },
         after: async (yeni, c) => {
           const belirtec = davetBelirteci(c);
-          // davetKabulEt e-postanın davetle aynı olduğunu da denetler (açık kipte de).
-          if (belirtec) davetKabulEt(belirtec, yeni.id);
+          // davetKabulEt e-postanın davetle aynı olduğunu da denetler (açık kipte de). Kabul olmazsa (ör. davet kayıt
+          // sırasında iptal edildi / süresi doldu) kullanıcı üyeliksiz kalır; yalnızca userId ve sonuç loglanır
+          // (e-posta, belirteç, şifre yazılmaz).
+          if (!belirtec) return;
+          const sonuc = davetKabulEt(belirtec, yeni.id);
+          if (sonuc.durum !== "kabul") console.warn("Kayıt sonrası davet kabul edilmedi", { userId: yeni.id, sonuc: sonuc.durum });
         },
       },
     },

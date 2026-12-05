@@ -72,4 +72,24 @@ describe("geçici şifre", { timeout: 60_000 }, () => {
     expect(sifreDegistirmeli(ikiAlanli)).toBe(false);
     await expect(girisYap("iki-alanli@ornek.test", ESKI)).resolves.toBeTruthy();
   });
+
+  it("başka bir yöneticiye tanımlanamaz: şifre, oturumlar ve işaret değişmez, denetime yazılmaz (B-1)", async () => {
+    const { ctx } = kiraciOlustur("GeciciYonetici");
+    const ikinciYonetici = await hesapAc("ikinci-yonetici@ornek.test");
+    db.insert(memberships).values({ userId: ikinciYonetici, tenantId: ctx.tenantId, rol: "yonetici" }).run();
+    await girisYap("ikinci-yonetici@ornek.test", ESKI);
+    const oturumlar = oturumSayisi(ikinciYonetici);
+
+    expect(uyeyeGeciciSifreTanimla(ctx, ikinciYonetici, await hashPassword(GECICI))).toBe("yonetici");
+    expect(oturumSayisi(ikinciYonetici)).toBe(oturumlar);
+    expect(sifreDegistirmeli(ikinciYonetici)).toBe(false);
+    await expect(girisYap("ikinci-yonetici@ornek.test", ESKI)).resolves.toBeTruthy();
+    await expect(girisYap("ikinci-yonetici@ornek.test", GECICI)).rejects.toBeTruthy();
+    const denetim = db
+      .select()
+      .from(denetimKayitlari)
+      .where(and(eq(denetimKayitlari.tenantId, ctx.tenantId), eq(denetimKayitlari.olay, DENETIM_GECICI_SIFRE)))
+      .all();
+    expect(denetim).toHaveLength(0);
+  });
 });

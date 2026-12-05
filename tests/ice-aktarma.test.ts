@@ -366,4 +366,70 @@ describe("sınırlar (güvenlik düzeltmeleri F1, F2, F4)", () => {
     expect(rapor.sorunlar).toEqual([{ satir: 2, neden: "İzin tarihi gelecekte olamaz" }]);
     expect(rapor).toMatchObject({ gecerli: 3, izinli: 3, geriyeDonukTarih: 1, geriyeDonukSatirlar: [3] });
   });
+
+  // İstanbul 05.12.2026 01:30 (UTC 04.12 22:30): takvim günü UTC'den bir gün ileride.
+  const GECE = new Date("2026-12-04T22:30:00Z");
+
+  it("B-4: İstanbul gece yarısından sonra bugünün tarihi kabul edilir; kaydedilen izin anı şimdiden ileride olmaz", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(GECE);
+    try {
+      const { ctx } = kiraciOlustur("IzinGece");
+      const csv = [
+        "Ad;Telefon;WhatsApp izni;İzin kaynağı;İzin tarihi",
+        "Bugün;0532 510 00 01;var;form;05.12.2026",
+        "BugünIso;0532 510 00 02;var;form;2026-12-05",
+        "Eski;0532 510 00 03;var;form;15.03.2024",
+      ].join("\n");
+      const o = await baslat(ctx, csv);
+      const eslem = { yetkiliAdi: 0, telefon: 1, whatsappIzni: 2, izinKaynagi: 3, izinTarihi: 4 };
+      const sonuc = svc.iceAktarmaTamamla(ctx, o.id, eslem, SECENEK, true);
+      expect(sonuc).toMatchObject({ sorunlar: [], eklenen: 3, izinli: 3, geriyeDonukTarih: 1 });
+      const izinTarihi = (ad: string) =>
+        whatsappKisisiGetir(ctx, kayitlariListele(ctx).kayitlar.find((k) => k.yetkiliAdi === ad)!.id)!.izinTarihi!.toISOString();
+      // Bugünün 09:00 UTC'si (İstanbul 12:00) henüz gelmedi: şimdi yazılır.
+      expect(izinTarihi("Bugün")).toBe(GECE.toISOString());
+      expect(izinTarihi("BugünIso")).toBe(GECE.toISOString());
+      // Geçmiş gün dosyadaki gibi kalır.
+      expect(izinTarihi("Eski")).toBe("2024-03-15T09:00:00.000Z");
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("B-5: biçimsiz Excel seri numarası (2000–2099) tarihe çevrilir; aralık dışı sayı hücreyi tarih biçimine çevirmeyi önerir", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(GECE);
+    try {
+      const { ctx } = kiraciOlustur("IzinSeri");
+      const kitap = new ExcelJS.Workbook();
+      const sayfa = kitap.addWorksheet("Kişiler");
+      sayfa.addRow(["Ad", "Telefon", "WhatsApp izni", "İzin kaynağı", "İzin tarihi"]);
+      sayfa.addRow(["Seri", "0532 520 00 01", "var", "form", 45366]); // 2: 2024-03-15
+      sayfa.addRow(["SeriSaatli", "0532 520 00 02", "var", "form", 46361.75]); // 3: 2026-12-05 (bugün)
+      sayfa.addRow(["SeriYarin", "0532 520 00 03", "var", "form", 46362]); // 4: yarın → gelecek
+      sayfa.addRow(["Kucuk", "0532 520 00 04", "var", "form", 12345]); // 5: aralık dışı
+      sayfa.addRow(["Buyuk", "0532 520 00 05", "var", "form", 73051]); // 6: aralık dışı (2100)
+      sayfa.addRow(["TarihHucresi", "0532 520 00 06", "var", "form", new Date("2025-06-01T00:00:00Z")]); // 7
+      sayfa.addRow(["Metin", "0532 520 00 07", "var", "form", "05.12.2026"]); // 8: bugün
+      const o = await svc.iceAktarmaBaslat(ctx, "liste.xlsx", new Uint8Array(await kitap.xlsx.writeBuffer()));
+      const eslem = { yetkiliAdi: 0, telefon: 1, whatsappIzni: 2, izinKaynagi: 3, izinTarihi: 4 };
+      const seriMesaji = "İzin tarihi geçersiz (GG.AA.YYYY ya da YYYY-AA-GG); Excel'de hücreyi tarih biçimine çevirin";
+      const sonuc = svc.iceAktarmaTamamla(ctx, o.id, eslem, SECENEK, true);
+      expect(sonuc.sorunlar).toEqual([
+        { satir: 4, neden: "İzin tarihi gelecekte olamaz" },
+        { satir: 5, neden: seriMesaji },
+        { satir: 6, neden: seriMesaji },
+      ]);
+      expect(sonuc).toMatchObject({ eklenen: 4, izinli: 4, geriyeDonukTarih: 2 });
+      const izinTarihi = (ad: string) =>
+        whatsappKisisiGetir(ctx, kayitlariListele(ctx).kayitlar.find((k) => k.yetkiliAdi === ad)!.id)!.izinTarihi!.toISOString();
+      expect(izinTarihi("Seri")).toBe("2024-03-15T09:00:00.000Z");
+      expect(izinTarihi("SeriSaatli")).toBe(GECE.toISOString());
+      expect(izinTarihi("TarihHucresi")).toBe("2025-06-01T09:00:00.000Z");
+      expect(izinTarihi("Metin")).toBe(GECE.toISOString());
+    } finally {
+      vi.useRealTimers();
+    }
+  });
 });

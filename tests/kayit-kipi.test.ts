@@ -97,4 +97,33 @@ describe("kayıt kipi", { timeout: 30_000 }, () => {
     await kayitOl("serbest@ornek.test");
     expect(kullaniciVar("serbest@ornek.test")).toBe(true);
   });
+
+  it("kayıt sonrası davet kabul edilmezse yalnızca userId ve sonuç loglanır; kabulde log yok (B-3)", async () => {
+    const uyari = vi.spyOn(console, "warn").mockImplementation(() => {});
+    try {
+      const { ctx } = kiraciOlustur("DavetLog");
+      // Açık kipte belirteç ön denetlenmez: geçersiz belirteç ve başka e-postanın daveti kayıttan sonra kabul edilmez.
+      davetOlustur(ctx, { eposta: "davetli-log@ornek.test", rol: "uye" });
+      const baskasininBelirteci = belirteci("davetli-log@ornek.test");
+      await kayitOl("log-gecersiz@ornek.test", "uydurma-belirtec-log");
+      await kayitOl("log-uyusmayan@ornek.test", baskasininBelirteci);
+      const id = (e: string) => db.select().from(user).where(eq(user.email, e)).get()!.id;
+
+      expect(uyari.mock.calls).toEqual([
+        ["Kayıt sonrası davet kabul edilmedi", { userId: id("log-gecersiz@ornek.test"), sonuc: "gecersiz" }],
+        ["Kayıt sonrası davet kabul edilmedi", { userId: id("log-uyusmayan@ornek.test"), sonuc: "eposta-uyusmuyor" }],
+      ]);
+      const metin = JSON.stringify(uyari.mock.calls);
+      for (const gizli of ["log-gecersiz@", "log-uyusmayan@", "uydurma-belirtec-log", baskasininBelirteci, "cok-gizli-sifre-123"]) {
+        expect(metin).not.toContain(gizli);
+      }
+
+      uyari.mockClear();
+      await kayitOl("davetli-log@ornek.test", baskasininBelirteci);
+      expect(db.select().from(memberships).where(eq(memberships.userId, id("davetli-log@ornek.test"))).get()?.tenantId).toBe(ctx.tenantId);
+      expect(uyari).not.toHaveBeenCalled();
+    } finally {
+      uyari.mockRestore();
+    }
+  });
 });
