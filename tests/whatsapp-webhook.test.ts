@@ -293,6 +293,10 @@ describe("gelen iletiler", () => {
     expect(kayitlariListele(k.ctx).toplam).toBe(1);
     expect(whatsappKisisiGetir(k.ctx, liste[0].id)?.reklamKimligi).toBe("ad-456");
     expect(gelenOlaylari()).toBe(2);
+    const kayit = kayitGetir(k.ctx, liste[0].id)!;
+    expect(kayit.etiketler).toEqual(["kaynak-reklam"]);
+    expect(kayit.notlar).toBe("Reklamdan geldi: Yeni projemiz");
+    expect(kayitlariListele(k.ctx, { etiket: "kaynak-reklam" }).toplam).toBe(1);
 
     // Gelen ileti metni YALNIZCA gelen kutusunda (sohbet_mesajlari; saklama süresiyle) ve bir kez; başka tabloda yok.
     const tablolar = (db.$client.prepare("select name from sqlite_master where type = 'table'").all() as { name: string }[]).map((t) => t.name);

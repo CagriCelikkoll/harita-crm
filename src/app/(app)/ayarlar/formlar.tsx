@@ -3,8 +3,8 @@
 import { useActionState, useState } from "react";
 import { AyarSatiri, KaydetCubugu } from "@/components/arayuz/kart";
 import { SonucMesaji } from "@/components/bildirim";
-import { ROL_ADLARI, ROLLER } from "@/lib/sabitler";
-import { alanGuncelle, davetGonder, geciciSifreTanimla, gelenKutusuAyarGuncelle, uyeyiCikar, type FormDurumu } from "./eylemler";
+import { ROL_ADLARI, ROLLER, type Rol } from "@/lib/sabitler";
+import { alanGuncelle, davetGonder, geciciSifreTanimla, gelenKutusuAyarGuncelle, rolDegistir, uyeyiCikar, type FormDurumu } from "./eylemler";
 
 function Durum({ durum }: { durum: FormDurumu }) {
   return (
@@ -200,6 +200,37 @@ export function UyeCikarFormu({ userId, ad }: { userId: string; ad: string }) {
         Çıkar
       </button>
       {durum.hata && <span className="ml-1 text-xs text-tehlike">{durum.hata}</span>}
+    </form>
+  );
+}
+
+/** Yönetici: bu satırdaki kişinin rolünü değiştirir. Son yönetici üyeye düşürülemez (sunucu reddeder). */
+export function RolFormu({ userId, rol, ad, kendisi }: { userId: string; rol: Rol; ad: string; kendisi: boolean }) {
+  const [durum, eylem, bekliyor] = useActionState(rolDegistir, {});
+  return (
+    <form
+      action={eylem}
+      className="flex flex-wrap items-center gap-2"
+      onSubmit={(e) => {
+        if (!kendisi || rol !== "yonetici") return;
+        if (new FormData(e.currentTarget).get("rol") === "uye" && !confirm("Yönetici yetkinizi kaldırmak istediğinize emin misiniz?")) {
+          e.preventDefault();
+        }
+      }}
+    >
+      <input type="hidden" name="userId" value={userId} />
+      <select name="rol" defaultValue={rol} aria-label={`${ad} rolü`} className="girdi w-auto py-1 text-sm" disabled={bekliyor}>
+        {ROLLER.map((r) => (
+          <option key={r} value={r}>
+            {ROL_ADLARI[r]}
+          </option>
+        ))}
+      </select>
+      <button type="submit" className="dugme dugme-kucuk" disabled={bekliyor}>
+        Kaydet
+      </button>
+      {durum.hata && <span className="text-xs text-tehlike">{durum.hata}</span>}
+      {durum.tamam && <span className="text-xs text-soluk">{durum.tamam}</span>}
     </form>
   );
 }

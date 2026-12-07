@@ -18,6 +18,12 @@ export const DENETIM_ICE_AKTARMA_GERI_AL = "ice_aktarma_geri_al";
 /** Yöneticinin üyeye geçici şifre tanımlaması (repo/calisma-alani.ts uyeyeGeciciSifreTanimla yazar). */
 export const DENETIM_GECICI_SIFRE = "uye_gecici_sifre";
 
+/** Sunucu komutuyla şifre sıfırlama (repo/sistem/sifre-sifirla.ts). Açıklamada "sunucudan sıfırlandı" vardır; şifre yazılmaz. */
+export const DENETIM_SUNUCU_SIFRE = "sunucu_sifre_sifirlama";
+
+/** Yöneticinin bir üyenin rolünü değiştirmesi (repo/calisma-alani.ts uyeRoluDegistir yazar). */
+export const DENETIM_ROL_DEGISIKLIGI = "uye_rol_degisikligi";
+
 /** Gelen kutusunda sohbetin (yalnızca Harita CRM'den) silinmesi (repo/gelen-kutusu.ts sohbetSil yazar). */
 export const DENETIM_SOHBET_SILME = "sohbet_silme";
 

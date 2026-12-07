@@ -17,6 +17,7 @@
     "anahtar:uret": "tsx scripts/anahtar-uret.ts",
     "cleanup": "tsx scripts/cleanup.ts",
     "kota": "tsx scripts/kota.ts",
+    "sifre-sifirla": "tsx scripts/sifre-sifirla.ts",
     "kullanim": "tsx scripts/kullanim.ts",
     "hazirlik": "tsx scripts/hazirlik.ts",
     "sinir": "tsx scripts/sinir.ts",

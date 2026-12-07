@@ -23,6 +23,7 @@ import { createHash } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import { z } from "zod";
+import { guvenliBaglanti } from "@/lib/reklam-kaynagi";
 import {
   ACIKLAMA_AZAMI,
   ciplerCoz,
@@ -234,6 +235,10 @@ function ayrintiDto(ctx: TenantContext, id: string, simdi: Date): SohbetAyrintiD
     iysBeyani: Boolean(wa?.iysBeyanTarihi),
     iysKontrolu: iletiAyarlariGetir(ctx).iysKontrolu,
     reklamdan: kayit.kaynak === "meta_reklam",
+    reklamKaynagi:
+      wa && (wa.reklamBasligi || wa.reklamKaynakUrl)
+        ? { baslik: wa.reklamBasligi, url: guvenliBaglanti(wa.reklamKaynakUrl) }
+        : null,
     retVerdi,
     pencereBitis: pencereAcik(satir.sonGelenTarihi, simdi) ? (pencereBitisi(satir.sonGelenTarihi)?.toISOString() ?? null) : null,
     testModu: b?.testModu ?? false,

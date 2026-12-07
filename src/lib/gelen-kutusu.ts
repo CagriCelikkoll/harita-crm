@@ -295,6 +295,8 @@ export type SohbetAyrintiDto = SohbetOzetiDto & {
   iysKontrolu: boolean;
   /** Kayıt Click-to-WhatsApp reklamından açıldı ("Reklamdan yazdı"). */
   reklamdan: boolean;
+  /** Sohbetin başındaki reklam bilgisi. url yalnızca http/https ise doludur. */
+  reklamKaynagi: { baslik: string | null; url: string | null } | null;
   retVerdi: boolean;
   pencereBitis: string | null;
   testModu: boolean;

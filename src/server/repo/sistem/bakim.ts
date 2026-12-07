@@ -1,6 +1,6 @@
 // Zamanlanmış bakım işleri (npm run cleanup) ve uygulama başlangıcı. Kiracılar arası çalışır;
 // HTTP'den çağrılmaz.
-import { and, eq, inArray, isNotNull, lt, sql } from "drizzle-orm";
+import { and, eq, inArray, isNotNull, lt, or, sql } from "drizzle-orm";
 import { COP_KUTUSU_GUN, PLACES_KONUM_SAKLAMA_GUN, YARIM_KALDI_MESAJI } from "@/lib/sabitler";
 import { DENETIM_KAYIT_KALICI_SILME } from "@/lib/denetim";
 import { kayitlariKaliciSilTx } from "./kalici-silme";
@@ -112,12 +112,23 @@ export function temizlikYap(simdi = new Date()) {
       .all().length;
 
     // 7) Gelen kutusu: saklama süresi (ileti_ayarlari.mesaj_saklama_gun, satır yoksa varsayılan) dolan mesajların metni
-    //    boşaltılır; satır, yön, tür ve teslim bilgisi kalır (sohbette "içerik saklama süresi doldu").
+    //    ve reklam referral'ı boşaltılır. Metni olan satırda icerik_silindi işaretlenir (sohbette "içerik saklama
+    //    süresi doldu"). Metni hiç olmayan (ses, açıklamasız görsel) satırda yalnızca referral silinir; icerik_silindi
+    //    değişmez. Satır, yön, tür ve teslim bilgisi kalır.
     const saklamaGunu = sql`coalesce((select a.mesaj_saklama_gun from ileti_ayarlari a where a.tenant_id = ${sohbetMesajlari.tenantId}), ${VARSAYILAN_MESAJ_SAKLAMA_GUN})`;
     const bosaltilanMesaj = tx
       .update(sohbetMesajlari)
-      .set({ metin: null, icerikSilindi: true })
-      .where(and(isNotNull(sohbetMesajlari.metin), sql`${sohbetMesajlari.tarih} < ${simdi.getTime()} - ${saklamaGunu} * ${GUN_MS}`))
+      .set({
+        metin: null,
+        referral: null,
+        icerikSilindi: sql`case when ${sohbetMesajlari.metin} is not null then 1 else ${sohbetMesajlari.icerikSilindi} end`,
+      })
+      .where(
+        and(
+          or(isNotNull(sohbetMesajlari.metin), isNotNull(sohbetMesajlari.referral)),
+          sql`${sohbetMesajlari.tarih} < ${simdi.getTime()} - ${saklamaGunu} * ${GUN_MS}`,
+        ),
+      )
       .returning({ id: sohbetMesajlari.id })
       .all().length;
 

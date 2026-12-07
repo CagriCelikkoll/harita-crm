@@ -715,6 +715,19 @@ function SohbetEkrani(props: {
             if (altta.current) altaIn();
           }}
         >
+          {s.reklamKaynagi && (
+            <p className="self-center rounded-full bg-ana-acik px-3 py-1 text-center text-xs text-ana-koyu">
+              Reklamdan geldi{s.reklamKaynagi.baslik ? `: ${s.reklamKaynagi.baslik}` : ""}
+              {s.reklamKaynagi.url && (
+                <>
+                  {" "}
+                  <a href={s.reklamKaynagi.url} target="_blank" rel="noopener noreferrer" className="break-all underline">
+                    {s.reklamKaynagi.url}
+                  </a>
+                </>
+              )}
+            </p>
+          )}
           {dahaEski && (
             <button type="button" className="dugme-kucuk self-center" onClick={() => void eskileriYukle()}>
               Daha eski mesajlar

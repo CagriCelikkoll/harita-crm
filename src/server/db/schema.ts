@@ -82,6 +82,8 @@ export const memberships = sqliteTable(
       .notNull()
       .references(() => tenants.id, { onDelete: "cascade" }),
     rol: text("rol", { enum: ROLLER }).notNull(),
+    // Yöneticiden üyeye düşürülme (0040). Son 30 günde doluysa arayüzden geçici şifre verilmez.
+    yoneticiliktenDusme: zaman("yoneticilikten_dusme"),
     // Kullanıcı tercihi (0032): gelen kutusunda metin ve medya gönderimi GERI_AL_MS bekletilir ("Geri al").
     gonderimGeriAl: integer("gonderim_geri_al", { mode: "boolean" }).notNull().default(true),
     olusturmaTarihi: zaman("olusturma_tarihi").notNull().default(simdi),
@@ -257,10 +259,15 @@ export const whatsappKisileri = sqliteTable(
     iysBeyanTarihi: zaman("iys_beyan_tarihi"),
     // Meta "alıcıda WhatsApp yok / teslim edilemez" bildirdiğinde.
     whatsappYokTarihi: zaman("whatsapp_yok_tarihi"),
-    // Click-to-WhatsApp reklamından gelen kişi.
+    // Click-to-WhatsApp reklamından gelen kişi (0039: kaynak adresi, tür ve reklam metni).
     reklamKimligi: text("reklam_kimligi"),
     reklamBasligi: text("reklam_basligi"),
     ctwaClid: text("ctwa_clid"),
+    reklamKaynakUrl: text("reklam_kaynak_url"),
+    reklamKaynakTuru: text("reklam_kaynak_turu"),
+    reklamGovde: text("reklam_govde"),
+    // İlk reklam etiketi ve notu işlendi (0040). Doluysa kullanıcı silse de geri eklenmez.
+    ilkReklamTarihi: zaman("ilk_reklam_tarihi"),
     pencereBitis: zaman("pencere_bitis"),
     olusturmaTarihi: zaman("olusturma_tarihi").notNull().default(simdi),
     guncellemeTarihi: zaman("guncelleme_tarihi").notNull().default(simdi),
@@ -855,6 +862,15 @@ export const sohbetMesajlari = sqliteTable(
     hataMetni: text("hata_metni"),
     // Yanıtlanan mesajın wamid'i (Meta context.message_id): giden yanıtta gönderilir, gelen yanıtta webhook'tan yazılır.
     yanitWamid: text("yanit_wamid"),
+    // Click-to-WhatsApp referral (0039): source_url, source_type, headline, body, ctwa_clid. Müşteri mesajı değil;
+    // metin saklama süresi dolunca metinle birlikte boşaltılır. Kalıcı kopya whatsapp_kisileri'ndedir.
+    referral: text("referral", { mode: "json" }).$type<{
+      source_url: string | null;
+      source_type: string | null;
+      headline: string | null;
+      body: string | null;
+      ctwa_clid: string | null;
+    }>(),
     // Meta'nın bildirdiği zaman (gelen iletide mesajın yazıldığı an); sıralama "tarih" ile yapılır.
     metaZamani: zaman("meta_zamani"),
     tarih: zaman("tarih").notNull(),

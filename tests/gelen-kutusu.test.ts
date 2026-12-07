@@ -663,4 +663,27 @@ describe("saklama (K3)", () => {
     const liste = servis.sohbetListesi(ctx, {});
     expect(liste.sohbetler[0].sonMesaj).toBe("(içerik saklama süresi doldu)");
   });
+
+  it("süresi dolan metinsiz mesajın referral'ı silinir; icerik_silindi değişmez", async () => {
+    const { ctx, n } = await alan("SaklamaSes");
+    const k = kisi(ctx, "0532 990 00 02");
+    const eski = new Date(Date.now() - 40 * 24 * SAAT);
+    const referral = { source_url: "https://reklam.ornek.test/a", source_type: "ad", headline: "Ses", body: null, ctwa_clid: null };
+    gk.gelenMesajYaz(ctx, { baglantiId: n.id, leadId: k.id, wamid: "wamid.SES", tur: "audio", metin: null, medyaId: null, metaZamani: eski, referral }, new Date());
+    gk.gelenMesajYaz(
+      ctx,
+      { baglantiId: n.id, leadId: k.id, wamid: "wamid.YAZI", tur: "text", metin: "eski yazı", medyaId: null, metaZamani: eski, referral },
+      new Date(),
+    );
+    iletiAyarlariGuncelle(ctx, { mesajSaklamaGun: 30 });
+    temizlikYap(new Date());
+    const satir = (wamid: string) =>
+      db.$client.prepare("select metin, referral, icerik_silindi as silindi from sohbet_mesajlari where wamid = ?").get(wamid) as {
+        metin: string | null;
+        referral: string | null;
+        silindi: number;
+      };
+    expect(satir("wamid.SES")).toEqual({ metin: null, referral: null, silindi: 0 });
+    expect(satir("wamid.YAZI")).toEqual({ metin: null, referral: null, silindi: 1 });
+  });
 });

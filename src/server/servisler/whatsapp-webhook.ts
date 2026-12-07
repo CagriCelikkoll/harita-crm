@@ -21,8 +21,10 @@
 //    yüklenir) ve numaranın "Son hata" satırına anlaşılır metin yazılır. Test modu kilidinin ikinci koşulunu YALNIZCA bizim gönderdiğimiz (sandbox olmayan), bağlantının
 //    mevcut numarasından giden bir iletinin imzalı durum bildirimi sağlar; başka aracın bildirimleri sağlamaz.
 //  - messages: kişi eşleştirme önce BSUID (user_id), yoksa telefon (wa_id), yoksa bu BSUID'e gönderim yapılmış
-//    kuyruk satırı; Click-to-WhatsApp reklamı (referral) → kişi yoksa 'meta_reklam' kaydı ("Reklamdan yazdı", izin YOK),
-//    varsa reklam bilgisi; reklam dışı bilinmeyen numara → 'whatsapp_gelen' kaydı (bireysel, WhatsApp izni YOK);
+//    kuyruk satırı; Click-to-WhatsApp reklamı (referral, source_type ad) → kişi yoksa 'meta_reklam' kaydı ("Reklamdan yazdı", izin YOK),
+//    varsa reklam bilgisi; ilk reklam mesajında bir kez `kaynak-reklam` etiketi ve "Reklamdan geldi" notu. referral nesnesi
+//    (source_url, source_type, headline, body, ctwa_clid) mesaja da yazılır. Reklam yoksa akış aynıdır. Reklam dışı
+//    bilinmeyen numara → 'whatsapp_gelen' kaydı (bireysel, WhatsApp izni YOK);
 //    ret kelimesi / abonelikten çıkma butonu → ret akışı (sohbet kaydından ÖNCE); sonra gelen kutusu: sohbet (kişi ×
 //    numara) ve mesaj (metin ya da başlık; fotoğraf, belge ve seste "bekliyor" medya satırı, indirme işçide),
 //    okunmamış ve 24 saat penceresi; "gelen WhatsApp mesajı" olayı; BSUID değişimi. Metin ileti_ayarlari.mesaj_saklama_gun sonra boşaltılır (bakim.ts).
@@ -56,6 +58,7 @@ import {
   bsuidDegistir,
   bsuidIleBul,
   gelenKisiOlustur,
+  ilkReklamNotunuYaz,
   reklamBilgisiYaz,
   reklamKisisiOlustur,
   whatsappYokIsaretle,
@@ -63,6 +66,7 @@ import {
 import { sablonDurumuYaz } from "../repo/whatsapp-sablonlari";
 import { gelenMesajYaz, mesajTeslimDurumuYaz } from "../repo/gelen-kutusu";
 import { teklifIlgiButonuMu, MEDYA_TURLERI, sohbetMesajTuru } from "@/lib/gelen-kutusu";
+import { referralOku } from "@/lib/reklam-kaynagi";
 import { whatsappBaglantisiCoz } from "./whatsapp-api";
 
 export const WEBHOOK_AZAMI_BAYT = 1024 * 1024;
@@ -117,7 +121,7 @@ type Gelen = {
   sticker?: Medya;
   location?: { latitude?: number; longitude?: number; name?: string; address?: string };
   reaction?: { emoji?: string; message_id?: string };
-  referral?: { source_id?: string; source_type?: string; headline?: string; ctwa_clid?: string };
+  referral?: { source_id?: string; source_url?: string; source_type?: string; headline?: string; body?: string; ctwa_clid?: string };
   system?: { type?: string; user_id?: string; previous_user_id?: string; wa_id?: string };
   /** Kişi bir mesaja yanıt verdi (WhatsApp'ta "Yanıtla"): yanıtlanan iletinin wamid'i. */
   context?: { from?: string; id?: string };
@@ -374,16 +378,21 @@ class Isleyici {
     }
 
     let leadId = this.kisiBul(bsuid, waId);
-    const reklam = m.referral?.source_type === "ad" ? m.referral : null;
+    const referral = referralOku(m.referral);
+    const reklam = referral?.source_type === "ad" ? referral : null;
     if (reklam) {
       const bilgi = {
-        reklamKimligi: reklam.source_id ?? null,
-        reklamBasligi: reklam.headline?.slice(0, 200) ?? null,
-        ctwaClid: reklam.ctwa_clid ?? null,
+        reklamKimligi: m.referral?.source_id?.trim().slice(0, 200) || null,
+        reklamBasligi: reklam.headline,
+        ctwaClid: reklam.ctwa_clid,
+        reklamKaynakUrl: reklam.source_url,
+        reklamKaynakTuru: reklam.source_type,
+        reklamGovde: reklam.body,
         pencereBitis: new Date(zaman(m.timestamp, this.simdi).getTime() + UCRETSIZ_PENCERE_SAAT * 3_600_000),
       };
       if (leadId) {
         reklamBilgisiYaz(this.ctx, leadId, bilgi);
+        ilkReklamNotunuYaz(this.ctx, leadId, bilgi.reklamBasligi);
       } else {
         leadId = reklamKisisiOlustur(
           this.ctx,
@@ -442,6 +451,7 @@ class Isleyici {
           teklifIstegi:
             (m.type === "button" && teklifIlgiButonuMu(m.button?.payload)) ||
             (m.type === "interactive" && teklifIlgiButonuMu(m.interactive?.button_reply?.id)),
+          referral,
         },
         this.simdi,
       );

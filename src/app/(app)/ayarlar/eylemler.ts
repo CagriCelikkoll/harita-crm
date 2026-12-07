@@ -1,14 +1,14 @@
 "use server";
 import { revalidatePath } from "next/cache";
 import { notFound } from "next/navigation";
-import { randomInt } from "node:crypto";
 import { hashPassword } from "better-auth/crypto";
 import { z } from "zod";
+import { YAKIN_YONETICI_HATASI, geciciSifreUret } from "@/lib/gecici-sifre";
 import { ROLLER, ROL_ADLARI } from "@/lib/sabitler";
 import { postaciAl } from "@/server/eposta/postaci";
 import { sayfaBaglami } from "@/server/oturum";
 import { YetkiHatasi } from "@/server/repo/baglam";
-import { calismaAlaniGuncelle, davetIptal, davetOlustur, uyeCikar, uyeyeGeciciSifreTanimla } from "@/server/repo/calisma-alani";
+import { calismaAlaniGuncelle, davetIptal, davetOlustur, uyeCikar, uyeRoluDegistir, uyeyeGeciciSifreTanimla } from "@/server/repo/calisma-alani";
 import { iletiAyarlariGuncelle } from "@/server/repo/ileti-ayarlari";
 
 export type FormDurumu = { hata?: string; tamam?: string; baglanti?: string; geciciSifre?: string };
@@ -114,16 +114,13 @@ export async function uyeyiCikar(_o: FormDurumu, formData: FormData): Promise<Fo
   return { tamam: "Üye çıkarıldı." };
 }
 
-// Karışabilecek karakterler (0/O, 1/l/I) yok; 14 karakter ≈ 80 bit.
-const SIFRE_KARAKTERLERI = "abcdefghjkmnpqrstuvwxyzABCDEFGHJKLMNPQRSTUVWXYZ23456789";
-
 /**
  * Yönetici bir üyeye geçici şifre tanımlar (e-posta altyapısı gerekmez). Şifre yalnızca bu yanıtta bir kez gösterilir;
  * üyenin oturumları kapanır, ilk girişte yeni şifre belirlemesi istenir.
  */
 export async function geciciSifreTanimla(_o: FormDurumu, formData: FormData): Promise<FormDurumu> {
   const { ctx } = await sayfaBaglami();
-  const sifre = Array.from({ length: 14 }, () => SIFRE_KARAKTERLERI[randomInt(SIFRE_KARAKTERLERI.length)]).join("");
+  const sifre = geciciSifreUret();
   let sonuc;
   try {
     sonuc = uyeyeGeciciSifreTanimla(ctx, String(formData.get("userId")), await hashPassword(sifre));
@@ -137,6 +134,8 @@ export async function geciciSifreTanimla(_o: FormDurumu, formData: FormData): Pr
       return { hata: "Kendi şifrenizi aşağıdaki \"Şifrenizi değiştirin\" bölümünden değiştirin." };
     case "yonetici":
       return { hata: "Yöneticiler için kullanılamaz; yöneticinin şifresini yalnızca kendisi değiştirebilir." };
+    case "yakin-yonetici":
+      return { hata: YAKIN_YONETICI_HATASI };
     case "baska-alan":
       return { hata: "Bu kişi başka bir çalışma alanına da üye; şifresini yalnızca kendisi değiştirebilir." };
     case "hesap-yok":
@@ -144,4 +143,20 @@ export async function geciciSifreTanimla(_o: FormDurumu, formData: FormData): Pr
     default:
       notFound();
   }
+}
+
+/** Yönetici, bu çalışma alanındaki birinin rolünü değiştirir. Son yönetici üyeye düşürülemez. */
+export async function rolDegistir(_o: FormDurumu, formData: FormData): Promise<FormDurumu> {
+  const { ctx } = await sayfaBaglami();
+  const sonuc = z.object({ userId: z.string().min(1), rol: z.enum(ROLLER) }).safeParse(Object.fromEntries(formData));
+  if (!sonuc.success) return { hata: sonuc.error.issues[0]?.message ?? "Geçersiz rol." };
+  try {
+    const r = uyeRoluDegistir(ctx, sonuc.data.userId, sonuc.data.rol);
+    if (r === "bulunamadi") return { hata: "Bu kişi bu çalışma alanında değil." };
+    if (r === "ayni") return { tamam: "Rol zaten bu." };
+  } catch (h) {
+    return yetkiMesaji(h);
+  }
+  revalidatePath("/ayarlar/ekip");
+  return { tamam: "Rol güncellendi." };
 }

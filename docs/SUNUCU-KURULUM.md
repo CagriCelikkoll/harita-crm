@@ -362,6 +362,18 @@ bilgisayarınız bu dosyayı düzenli olarak çeker. Özel anahtar sunucuya konm
 
 **Kontrol:** başka bir e-postayla kayıt denemesi reddedilmeli.
 
+## Şifre unutuldu
+
+**Üye.** Yönetici, Ayarlar → Ekip ve roller'de kişinin satırından **Geçici şifre** üretir. 14 karakterlik şifre bir kez ekranda görünür; üyenin açık oturumları kapanır. Üye bu şifreyle girer ve ilk girişte yeni şifre belirler. Şifreyi kişiye güvenli bir yoldan iletin. Bu düğme başka bir yöneticiye ve birden fazla çalışma alanına üye olan kişiye uygulanmaz.
+
+**Yönetici** (ve arayüzden geçici şifre verilemeyen hesap). Sunucuda SSH ile, uygulama kullanıcısı olarak:
+
+```bash
+sudo -u harita -H bash -c 'cd /opt/harita-crm && npm run sifre-sifirla -- kullanici@ornek.com'
+```
+
+Komut yöneticiler dahil herkese 14 karakterlik rastgele geçici şifre üretir, yalnızca bu çıktıda bir kez yazar, tüm oturumları kapatır ve ilk girişte yeni şifre ister. Şifre loga ve denetim kaydına yazılmaz. Denetim kaydında "sunucudan sıfırlandı" yazar. E-posta kayıtlı değilse komut hata verir ve hiçbir şey değiştirmez.
+
 ## 15. WhatsApp: önce tek numara
 
 Canlıya **tek numarayla** çıkılır; diğer iki numara sonra taşınır.

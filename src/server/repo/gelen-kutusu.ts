@@ -19,6 +19,7 @@ import {
   type SohbetDurumu,
   type SohbetMesajTuru,
 } from "@/lib/gelen-kutusu";
+import type { MesajReferral } from "@/lib/reklam-kaynagi";
 import { db } from "../db";
 import {
   bildirimKuyrugu,
@@ -115,6 +116,8 @@ export type GelenMesajGirdisi = {
   profilAdi?: string | null;
   /** Müşteri teklif / ilgi butonuna bastı (Meta buton yükünden; lib/gelen-kutusu teklifIlgiButonuMu). */
   teklifIstegi?: boolean;
+  /** Click-to-WhatsApp referral. Yoksa null (sütun boş kalır). */
+  referral?: MesajReferral | null;
 };
 
 /**
@@ -141,6 +144,7 @@ export function gelenMesajYaz(ctx: TenantContext, g: GelenMesajGirdisi, simdi = 
         metin: g.metin,
         medyaId: g.medyaId,
         yanitWamid: g.yanitWamid?.slice(0, 200) ?? null,
+        referral: g.referral ?? null,
         metaZamani: g.metaZamani,
         tarih,
         surum,

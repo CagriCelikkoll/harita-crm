@@ -494,6 +494,10 @@ const calismaAlaniTestleri: Record<keyof typeof calismaAlani, () => void> = {
     expect(calismaAlani.uyeCikar(A, bKullaniciId)).toBe(false);
     expect(calismaAlani.uyeleriListele(B).map((u) => u.userId)).toContain(bKullaniciId);
   },
+  uyeRoluDegistir: () => {
+    expect(calismaAlani.uyeRoluDegistir(A, bKullaniciId, "uye")).toBe("bulunamadi");
+    expect(calismaAlani.uyeleriListele(B).find((u) => u.userId === bKullaniciId)?.rol).toBe("yonetici");
+  },
   davetOlustur: () => {
     const davet = calismaAlani.davetOlustur(A, { eposta: "X@Ornek.test", rol: "uye" });
     expect(davet.tenantId).toBe(A.tenantId);
@@ -782,6 +786,11 @@ const whatsappKisiTestleri: Record<keyof typeof whatsappKisileri, () => void> = 
     expect(
       whatsappKisileri.reklamBilgisiYaz(A, bKisi.id, { reklamKimligi: "x", reklamBasligi: "x", ctwaClid: null, pencereBitis: new Date() }),
     ).toBe(false);
+  },
+  ilkReklamNotunuYaz: () => {
+    const once = kayitlar.kayitGetir(B, bKisi.id);
+    whatsappKisileri.ilkReklamNotunuYaz(A, bKisi.id, "Başka alanın reklamı");
+    expect(kayitlar.kayitGetir(B, bKisi.id)).toMatchObject({ notlar: once?.notlar ?? null, etiketler: once?.etiketler ?? [] });
   },
   gelenKisiOlustur: () => {
     // Kişi her zaman çağıranın kiracısında; B'nin BSUID'i A'da ayrı kişi olabilir.

@@ -1,7 +1,8 @@
 import { randomBytes } from "node:crypto";
 import { and, asc, count, desc, eq, gt, isNull, ne } from "drizzle-orm";
-import { DENETIM_GECICI_SIFRE } from "@/lib/denetim";
-import type { Rol } from "@/lib/sabitler";
+import { DENETIM_GECICI_SIFRE, DENETIM_ROL_DEGISIKLIGI } from "@/lib/denetim";
+import { yakinZamandaYoneticiydi } from "@/lib/gecici-sifre";
+import { ROL_ADLARI, type Rol } from "@/lib/sabitler";
 import { db } from "../db";
 import { account, denetimKayitlari, geciciSifreler, invitations, memberships, session, tenants, user } from "../db/schema";
 import { type TenantContext, YetkiHatasi, yoneticiOlmali } from "./baglam";
@@ -19,7 +20,13 @@ export function calismaAlaniGuncelle(ctx: TenantContext, alanlar: { ad?: string;
 
 export function uyeleriListele(ctx: TenantContext) {
   return db
-    .select({ userId: memberships.userId, rol: memberships.rol, ad: user.name, eposta: user.email })
+    .select({
+      userId: memberships.userId,
+      rol: memberships.rol,
+      ad: user.name,
+      eposta: user.email,
+      yoneticiliktenDusme: memberships.yoneticiliktenDusme,
+    })
     .from(memberships)
     .innerJoin(user, eq(user.id, memberships.userId))
     .where(eq(memberships.tenantId, ctx.tenantId))
@@ -50,6 +57,62 @@ export function uyeCikar(ctx: TenantContext, userId: string): boolean {
       .where(and(eq(memberships.tenantId, ctx.tenantId), eq(memberships.userId, userId)))
       .run();
     return true;
+  });
+}
+
+export type RolDegisikligiSonucu = "tamam" | "bulunamadi" | "ayni";
+
+/**
+ * Yönetici, bu çalışma alanındaki birinin rolünü Yönetici ya da Üye yapar (kendisi dahil). Son yönetici üyeye
+ * düşürülemez. Değişiklik denetim kaydına yazılır.
+ */
+function islemYapanYonetici(tx: Pick<typeof db, "select">, ctx: TenantContext) {
+  const yapan = tx
+    .select({ rol: memberships.rol })
+    .from(memberships)
+    .where(and(eq(memberships.tenantId, ctx.tenantId), eq(memberships.userId, ctx.userId)))
+    .get();
+  if (yapan?.rol !== "yonetici") throw new YetkiHatasi();
+}
+
+export function uyeRoluDegistir(ctx: TenantContext, userId: string, rol: Rol): RolDegisikligiSonucu {
+  yoneticiOlmali(ctx);
+  return db.transaction((tx) => {
+    islemYapanYonetici(tx, ctx);
+    const uye = tx
+      .select({ rol: memberships.rol, ad: user.name })
+      .from(memberships)
+      .innerJoin(user, eq(user.id, memberships.userId))
+      .where(and(eq(memberships.tenantId, ctx.tenantId), eq(memberships.userId, userId)))
+      .get();
+    if (!uye) return "bulunamadi";
+    if (uye.rol === rol) return "ayni";
+    if (uye.rol === "yonetici" && rol === "uye") {
+      const yoneticiSayisi =
+        tx
+          .select({ n: count() })
+          .from(memberships)
+          .where(and(eq(memberships.tenantId, ctx.tenantId), eq(memberships.rol, "yonetici")))
+          .get()?.n ?? 0;
+      if (yoneticiSayisi <= 1) throw new YetkiHatasi("Çalışma alanının son yöneticisi üye yapılamaz.");
+    }
+    tx.update(memberships)
+      .set(uye.rol === "yonetici" && rol === "uye" ? { rol, yoneticiliktenDusme: new Date() } : { rol })
+      .where(and(eq(memberships.tenantId, ctx.tenantId), eq(memberships.userId, userId)))
+      .run();
+    tx.insert(denetimKayitlari)
+      .values({
+        id: crypto.randomUUID(),
+        tenantId: ctx.tenantId,
+        kullaniciId: ctx.userId,
+        kullaniciAdi: tx.select({ ad: user.name }).from(user).where(eq(user.id, ctx.userId)).get()?.ad ?? null,
+        olay: DENETIM_ROL_DEGISIKLIGI,
+        deger: userId,
+        aciklama: `${uye.ad}: ${ROL_ADLARI[uye.rol]} → ${ROL_ADLARI[rol]}`,
+        tarih: new Date(),
+      })
+      .run();
+    return "tamam";
   });
 }
 
@@ -97,27 +160,30 @@ export function davetIptal(ctx: TenantContext, id: string): boolean {
   );
 }
 
-export type GeciciSifreSonucu = "tamam" | "bulunamadi" | "kendisi" | "yonetici" | "baska-alan" | "hesap-yok";
+export type GeciciSifreSonucu = "tamam" | "bulunamadi" | "kendisi" | "yonetici" | "yakin-yonetici" | "baska-alan" | "hesap-yok";
 
 /**
  * Yönetici, bu çalışma alanındaki başka bir kullanıcıya geçici şifre tanımlar (şifre özeti çağırandan; e-posta altyapısı
  * yok). Kullanıcının tüm oturumları kapanır; ilk girişte yeni şifre belirlemesi istenir (gecici_sifreler).
  * Başka bir çalışma alanına da üye olan kullanıcının şifresi değiştirilemez: bir alanın yöneticisi başka alandaki
  * hesabı ele geçiremesin. Başka bir yöneticinin şifresi de değiştirilemez: eşit yetkili yönetici geçici şifreyle
- * diğerinin hesabına girip kendi seçtiği şifreyi koyamasın. Kendi şifresi için Ayarlar'daki şifre değiştirme kullanılır.
+ * diğerinin hesabına girip kendi seçtiği şifreyi koyamasın. Son 30 günde yöneticilikten düşürülen kişiye de verilemez;
+ * şifresi yalnızca sunucu komutuyla sıfırlanır. Kendi şifresi için Ayarlar'daki şifre değiştirme kullanılır.
  */
 export function uyeyeGeciciSifreTanimla(ctx: TenantContext, userId: string, sifreOzeti: string, simdi = new Date()): GeciciSifreSonucu {
   yoneticiOlmali(ctx);
   if (userId === ctx.userId) return "kendisi";
   return db.transaction((tx) => {
+    islemYapanYonetici(tx, ctx);
     const uye = tx
-      .select({ ad: user.name, rol: memberships.rol })
+      .select({ ad: user.name, rol: memberships.rol, yoneticiliktenDusme: memberships.yoneticiliktenDusme })
       .from(memberships)
       .innerJoin(user, eq(user.id, memberships.userId))
       .where(and(eq(memberships.tenantId, ctx.tenantId), eq(memberships.userId, userId)))
       .get();
     if (!uye) return "bulunamadi";
     if (uye.rol === "yonetici") return "yonetici";
+    if (yakinZamandaYoneticiydi(uye.yoneticiliktenDusme, simdi)) return "yakin-yonetici";
     const baskaAlan = tx
       .select({ n: count() })
       .from(memberships)

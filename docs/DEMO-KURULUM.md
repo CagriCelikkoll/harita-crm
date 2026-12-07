@@ -322,6 +322,8 @@ sudo caddy validate --config /etc/caddy/Caddyfile
 sudo systemctl reload caddy
 ```
 
+> `caddy validate` sudo ile çalıştırılınca log dosyası root sahipliğinde oluşur; reload'dan önce `sudo chown caddy:caddy /var/log/caddy/harita-demo.log` çalıştırın.
+
 > Canlının Caddyfile'ı ileride `deploy/Caddyfile`'dan yeniden kopyalanırsa `import` satırı silinir; satırı yeniden
 > ekleyin (`grep -c harita-demo /etc/caddy/Caddyfile` → `1` olmalı).
 

@@ -12,7 +12,7 @@ function sutunlar(tablo: string): string[] {
 
 const BEYAZ_LISTE: Record<string, string[]> = {
   tenants: ["id", "ad", "slug", "veri_saklama_gun", "aylik_places_kotasi", "olusturma_tarihi"], // ad = çalışma alanı adı
-  memberships: ["user_id", "tenant_id", "rol", "olusturma_tarihi", "gonderim_geri_al" /* 0032: kullanıcı tercihi */],
+  memberships: ["user_id", "tenant_id", "rol", "olusturma_tarihi", "gonderim_geri_al" /* 0032: kullanıcı tercihi */, "yoneticilikten_dusme" /* 0040 */],
   invitations: ["id", "tenant_id", "eposta", "rol", "token", "davet_eden", "son_gecerlilik", "kabul_tarihi", "olusturma_tarihi"],
   scans: [
     "id", "tenant_id", "olusturan",
@@ -88,6 +88,8 @@ const BEYAZ_LISTE: Record<string, string[]> = {
   whatsapp_kisileri: [
     "tenant_id", "lead_id", "bsuid", "wa_kullanici_adi", "izin", "izin_tarihi", "izin_kaynagi", "izin_notu",
     "izin_ice_aktarma_id", "izin_kaydeden_id", "iys_beyan_tarihi", "whatsapp_yok_tarihi", "reklam_kimligi", "reklam_basligi", "ctwa_clid",
+    "reklam_kaynak_url", "reklam_kaynak_turu", "reklam_govde", // 0039: Click-to-WhatsApp referral (müşteri mesajı değil)
+    "ilk_reklam_tarihi", // 0040: etiket ve not bir kez; silinirse geri eklenmez
     "pencere_bitis", "olusturma_tarihi", "guncelleme_tarihi",
   ],
   // Çalışma alanının kendi WhatsApp numarası; erişim anahtarı / App Secret / verify token / test numaraları şifreli.
@@ -110,7 +112,7 @@ const BEYAZ_LISTE: Record<string, string[]> = {
   ],
   sohbet_mesajlari: [
     "id", "tenant_id", "sohbet_id", "yon", "kaynak", "wamid", "istemci_kimligi", "tur", "metin", "medya_id",
-    "icerik_silindi", "gonderen_kullanici", "kampanya_id", "teslim_durumu", "teslim_hata_kodu", "hata_metni", "yanit_wamid", "meta_zamani", "tarih",
+    "icerik_silindi", "gonderen_kullanici", "kampanya_id", "teslim_durumu", "teslim_hata_kodu", "hata_metni", "yanit_wamid", "referral", "meta_zamani", "tarih",
     "surum", "olusturma_tarihi",
   ],
   sohbet_notlari: ["id", "tenant_id", "sohbet_id", "kullanici_id", "metin", "tarih"],

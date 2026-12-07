@@ -3,11 +3,12 @@ import { AyarBolumu, Kart } from "@/components/arayuz/kart";
 import { DurumRozeti } from "@/components/arayuz/rozet";
 import { basHarfler } from "@/lib/arayuz";
 import { tarihYaz } from "@/lib/bicim";
+import { yakinZamandaYoneticiydi } from "@/lib/gecici-sifre";
 import { ROL_ADLARI } from "@/lib/sabitler";
 import { davetleriListele, uyeleriListele } from "@/server/repo/calisma-alani";
 import { ayarBolumuBaglami } from "../erisim";
 import { davetiIptalEt } from "../eylemler";
-import { DavetFormu, GeciciSifreFormu, KopyalaDugmesi, UyeCikarFormu } from "../formlar";
+import { DavetFormu, GeciciSifreFormu, KopyalaDugmesi, RolFormu, UyeCikarFormu } from "../formlar";
 import { SifreFormu } from "@/app/(auth)/sifre-degistir/sifre-formu";
 
 export const metadata: Metadata = { title: "Ekip ve roller · Ayarlar" };
@@ -45,8 +46,11 @@ export default async function EkipSayfasi() {
                 <p className="truncate text-ufak text-soluk">{u.eposta}</p>
               </div>
               <DurumRozeti ton={u.rol === "yonetici" ? "ana" : "notr"}>{ROL_ADLARI[u.rol]}</DurumRozeti>
-              {/* Geçici şifre yalnızca üyelere; yöneticinin şifresini yalnızca kendisi değiştirir (sunucu da denetler). */}
-              {yonetici && u.userId !== ctx.userId && u.rol !== "yonetici" && <GeciciSifreFormu userId={u.userId} ad={u.ad} />}
+              {yonetici && <RolFormu userId={u.userId} rol={u.rol} ad={u.ad} kendisi={u.userId === ctx.userId} />}
+              {/* Geçici şifre yalnızca üyelere; yakın zamanda yönetici olanın şifresi yalnızca sunucudan sıfırlanır. */}
+              {yonetici && u.userId !== ctx.userId && u.rol !== "yonetici" && !yakinZamandaYoneticiydi(u.yoneticiliktenDusme) && (
+                <GeciciSifreFormu userId={u.userId} ad={u.ad} />
+              )}
               {yonetici && u.userId !== ctx.userId && <UyeCikarFormu userId={u.userId} ad={u.ad} />}
             </li>
           ))}

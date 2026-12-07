@@ -2,8 +2,11 @@
 // yoksa izin 'yok' sayılır. 'ret' yalnızca ret akışıyla (engel-listesi.ts retIsle, kayitGuncelle) yazılır ve
 // buradan geri alınamaz.
 import { and, eq, inArray } from "drizzle-orm";
+import { NOT_AZAMI, etiketBirlestir } from "@/lib/kayit-birlestirme";
 import { WHATSAPP_IZIN_KAYNAK_ADLARI, WHATSAPP_IZNI_ADLARI, type WhatsappIzinKaynagi } from "@/lib/mesajlasma";
 import type { AliciTuru } from "@/lib/mesajlasma";
+import { KAYNAK_REKLAM_ETIKETI, reklamNotu } from "@/lib/reklam-kaynagi";
+import { KAYIT_ETIKET_AZAMI } from "@/lib/sabitler";
 import { db } from "../db";
 import { leadEvents, leads, whatsappKisileri, type WhatsappKisisi } from "../db/schema";
 import type { TenantContext } from "./baglam";
@@ -221,17 +224,73 @@ export function gelenKisiOlustur(
   });
 }
 
-export type ReklamBilgisi ={ reklamKimligi: string | null; reklamBasligi: string | null; ctwaClid: string | null; pencereBitis: Date };
+export type ReklamBilgisi = {
+  reklamKimligi: string | null;
+  reklamBasligi: string | null;
+  ctwaClid: string | null;
+  pencereBitis: Date;
+  reklamKaynakUrl?: string | null;
+  reklamKaynakTuru?: string | null;
+  reklamGovde?: string | null;
+};
+
+function reklamAlanlari(r: ReklamBilgisi) {
+  return {
+    reklamKimligi: r.reklamKimligi,
+    reklamBasligi: r.reklamBasligi,
+    ctwaClid: r.ctwaClid,
+    pencereBitis: r.pencereBitis,
+    reklamKaynakUrl: r.reklamKaynakUrl ?? null,
+    reklamKaynakTuru: r.reklamKaynakTuru ?? null,
+    reklamGovde: r.reklamGovde ?? null,
+  };
+}
 
 /** Mevcut kişinin son reklam bilgisi ve ücretsiz pencere bitişi (izni değiştirmez). */
 export function reklamBilgisiYaz(ctx: TenantContext, leadId: string, r: ReklamBilgisi): boolean {
   const kayit = db.select({ id: leads.id }).from(leads).where(and(eq(leads.id, leadId), eq(leads.tenantId, ctx.tenantId))).get();
   if (!kayit) return false;
+  const alanlar = reklamAlanlari(r);
   db.insert(whatsappKisileri)
-    .values({ tenantId: ctx.tenantId, leadId, ...r })
-    .onConflictDoUpdate({ target: [whatsappKisileri.tenantId, whatsappKisileri.leadId], set: { ...r, guncellemeTarihi: new Date() } })
+    .values({ tenantId: ctx.tenantId, leadId, ...alanlar })
+    .onConflictDoUpdate({ target: [whatsappKisileri.tenantId, whatsappKisileri.leadId], set: { ...alanlar, guncellemeTarihi: new Date() } })
     .run();
   return true;
+}
+
+/**
+ * Kişinin ilk reklam mesajı: `kaynak-reklam` etiketi ve "Reklamdan geldi: …" notu. Kalıcı işaret
+ * `ilk_reklam_tarihi` doluysa hiçbir şey yazılmaz (kullanıcı etiketi veya notu silse de geri gelmez).
+ * Not 5000 karakteri aşacaksa not durur, yalnızca etiket eklenir. İşaret her durumda doldurulur.
+ */
+export function ilkReklamNotunuYaz(ctx: TenantContext, leadId: string, headline: string | null, simdi = new Date()): void {
+  db.transaction((tx) => {
+    const wa = tx
+      .select({ ilkReklamTarihi: whatsappKisileri.ilkReklamTarihi })
+      .from(whatsappKisileri)
+      .where(and(eq(whatsappKisileri.tenantId, ctx.tenantId), eq(whatsappKisileri.leadId, leadId)))
+      .get();
+    if (!wa || wa.ilkReklamTarihi) return;
+    const kayit = tx
+      .select({ notlar: leads.notlar, etiketler: leads.etiketler })
+      .from(leads)
+      .where(and(eq(leads.id, leadId), eq(leads.tenantId, ctx.tenantId)))
+      .get();
+    if (!kayit) return;
+    const etiketler = kayit.etiketler ?? [];
+    const etiketVar = etiketler.some((e) => e.toLocaleLowerCase("tr") === KAYNAK_REKLAM_ETIKETI);
+    const yeniEtiketler = etiketVar || etiketler.length >= KAYIT_ETIKET_AZAMI ? etiketler : etiketBirlestir(etiketler, [KAYNAK_REKLAM_ETIKETI]);
+    const aday = [kayit.notlar?.trim(), reklamNotu(headline)].filter(Boolean).join("\n");
+    const notlar = aday.length <= NOT_AZAMI ? aday : kayit.notlar;
+    tx.update(leads)
+      .set({ etiketler: yeniEtiketler, notlar, guncellemeTarihi: simdi })
+      .where(and(eq(leads.id, leadId), eq(leads.tenantId, ctx.tenantId)))
+      .run();
+    tx.update(whatsappKisileri)
+      .set({ ilkReklamTarihi: simdi, guncellemeTarihi: simdi })
+      .where(and(eq(whatsappKisileri.tenantId, ctx.tenantId), eq(whatsappKisileri.leadId, leadId)))
+      .run();
+  });
 }
 
 /**
@@ -256,7 +315,16 @@ export function reklamKisisiOlustur(
     const aciklama = `Meta reklamından WhatsApp ile yazdı${g.reklam.reklamBasligi ? `: ${g.reklam.reklamBasligi}` : ""}`;
     const [kayit] = kisileriEkle(
       ctx,
-      [{ kaynak: "meta_reklam", yetkiliAdi: g.ad, ekTelefon: g.telefon, aliciTuru: g.aliciTuru }],
+      [
+        {
+          kaynak: "meta_reklam",
+          yetkiliAdi: g.ad,
+          ekTelefon: g.telefon,
+          aliciTuru: g.aliciTuru,
+          etiketler: [KAYNAK_REKLAM_ETIKETI],
+          notlar: reklamNotu(g.reklam.reklamBasligi),
+        },
+      ],
       aciklama,
       tx,
     );
@@ -267,7 +335,8 @@ export function reklamKisisiOlustur(
         bsuid: g.bsuid,
         waKullaniciAdi: g.kullaniciAdi,
         izin: "yok",
-        ...g.reklam,
+        ilkReklamTarihi: new Date(),
+        ...reklamAlanlari(g.reklam),
       })
       .run();
     return kayit.id;
