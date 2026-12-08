@@ -13,6 +13,8 @@
 // Her turda sırası gelen gelen medya (fotoğraf, belge, ses) Meta'dan indirilir (src/server/servisler/medya.ts).
 // SIGINT/SIGTERM: eldeki tur bitirilir, sonra çıkılır.
 import "./ortam";
+import { medyaBeklemeMs } from "../src/lib/medya-indirme";
+import { sonrakiMedyaDenemesi } from "../src/server/repo/sistem/medya";
 import { gunlukBakim, isciTuru, saatlikBakim } from "../src/server/servisler/isci";
 
 const birKez = process.argv.includes("--bir-kez");
@@ -94,7 +96,19 @@ async function calistir() {
       );
     }
     // Parti doluysa kuyrukta daha fazlası olabilir: beklemeden devam (medyada da indirilen varsa).
-    if (!birKez && alinan < parti && m.indirilen + m.reddedilen + m.hata === 0) await bekle(aralikMs);
+    // Gelen medyanın ilk yeniden denemeleri (10 sn, 30 sn) tur aralığından kısaysa o denemeye kadar uyunur; kampanya
+    // turu, sırada erken medya yokken kendi aralığında kalır.
+    if (!birKez && alinan < parti && m.indirilen + m.reddedilen + m.hata === 0) {
+      let sure = aralikMs;
+      try {
+        const sonraki = sonrakiMedyaDenemesi(new Date());
+        sure = medyaBeklemeMs(aralikMs, sonraki, Date.now());
+      } catch (hata) {
+        console.error("[işçi] medya deneme zamanı okunamadı:", hata instanceof Error ? hata.name : "hata");
+        sure = aralikMs;
+      }
+      await bekle(sure > 0 ? sure : 1000);
+    }
   } while (!birKez && !durdur);
   console.log("[işçi] durdu.");
 }

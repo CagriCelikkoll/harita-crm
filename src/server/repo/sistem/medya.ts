@@ -1,6 +1,6 @@
 // Gelen medya: işçinin indirme kuyruğu ve günlük bakım (çalışma alanları arası; HTTP'den çağrılmaz). Durum değişikliği
 // mesajın ve sohbetin sürümünü artırır: açık sohbet canlı yenilemeyle "indirildi"yi görür.
-import { and, asc, eq, inArray, isNull, lt, lte, notExists, or, sql } from "drizzle-orm";
+import { and, asc, eq, inArray, isNull, lt, lte, ne, notExists, or, sql } from "drizzle-orm";
 import { VARSAYILAN_MEDYA_SAKLAMA_GUN, type SohbetMesajTuru } from "@/lib/gelen-kutusu";
 import { db } from "../../db";
 import { gelenKutusuSurumu, kampanyalar, sohbetler, sohbetMedyalari, sohbetMesajlari, type SohbetMedyasi } from "../../db/schema";
@@ -10,24 +10,113 @@ const GUN_MS = 24 * 3600_000;
 
 export type IndirilecekMedya = SohbetMedyasi & { ctx: TenantContext; baglantiId: string; tur: SohbetMesajTuru; mesajTarihi: Date };
 
-/** Sırası gelen "bekliyor" medyalar (eskiden yeniye), mesajın türü, tarihi ve sohbetin numarasıyla. */
-export function indirilecekMedyalar(simdi: Date, adet: number): IndirilecekMedya[] {
+function indirilecekSatir(r: { m: SohbetMedyasi; baglantiId: string; tur: SohbetMesajTuru; mesajTarihi: Date }): IndirilecekMedya {
+  return {
+    ...r.m,
+    ctx: _baglamDamgala({ tenantId: r.m.tenantId, userId: "", rol: "uye" }),
+    baglantiId: r.baglantiId,
+    tur: r.tur,
+    mesajTarihi: r.mesajTarihi,
+  };
+}
+
+const indirilecekSecim = {
+  m: sohbetMedyalari,
+  baglantiId: sohbetler.baglantiId,
+  tur: sohbetMesajlari.tur,
+  mesajTarihi: sohbetMesajlari.tarih,
+};
+
+function indirilecekSorgu() {
   return db
-    .select({ m: sohbetMedyalari, baglantiId: sohbetler.baglantiId, tur: sohbetMesajlari.tur, mesajTarihi: sohbetMesajlari.tarih })
+    .select(indirilecekSecim)
     .from(sohbetMedyalari)
     .innerJoin(sohbetMesajlari, and(eq(sohbetMesajlari.tenantId, sohbetMedyalari.tenantId), eq(sohbetMesajlari.id, sohbetMedyalari.mesajId)))
-    .innerJoin(sohbetler, and(eq(sohbetler.tenantId, sohbetMesajlari.tenantId), eq(sohbetler.id, sohbetMesajlari.sohbetId)))
+    .innerJoin(sohbetler, and(eq(sohbetler.tenantId, sohbetMesajlari.tenantId), eq(sohbetler.id, sohbetMesajlari.sohbetId)));
+}
+
+/** Sırası gelen "bekliyor" medyalar (eskiden yeniye), mesajın türü, tarihi ve sohbetin numarasıyla. */
+export function indirilecekMedyalar(simdi: Date, adet: number): IndirilecekMedya[] {
+  return indirilecekSorgu()
     .where(and(eq(sohbetMedyalari.durum, "bekliyor"), or(isNull(sohbetMedyalari.sonrakiDeneme), lte(sohbetMedyalari.sonrakiDeneme, simdi))))
     .orderBy(asc(sohbetMedyalari.olusturmaTarihi))
     .limit(adet)
     .all()
-    .map((r) => ({
-      ...r.m,
-      ctx: _baglamDamgala({ tenantId: r.m.tenantId, userId: "", rol: "uye" }),
-      baglantiId: r.baglantiId,
-      tur: r.tur,
-      mesajTarihi: r.mesajTarihi,
-    }));
+    .map(indirilecekSatir);
+}
+
+/** Tek satır (gelen kutusundan hemen yeniden deneme). Sırası gelmemiş olsa da döner. */
+export function indirilecekMedyaGetir(id: string): IndirilecekMedya | null {
+  const r = indirilecekSorgu().where(eq(sohbetMedyalari.id, id)).get();
+  return r ? indirilecekSatir(r) : null;
+}
+
+/**
+ * Bekleyen medyanın bir sonraki deneme anı (işçi ne kadar uyusun). Hemen denenecek satır (sonraki deneme boş ya da
+ * geçmiş) varsa `simdi`. Yalnızca gelecek denemeler varsa onların en erkeni. Bekleyen yoksa null.
+ * Karşılaştırma milisaniyedir (şema: timestamp_ms); saat dilimi eklenmez.
+ */
+export function sonrakiMedyaDenemesi(simdi: Date): Date | null {
+  const simdiMs = simdi.getTime();
+  const r = db
+    .select({
+      t: sql<number | null>`min(case when ${sohbetMedyalari.sonrakiDeneme} is null or ${sohbetMedyalari.sonrakiDeneme} <= ${simdiMs} then ${simdiMs} else ${sohbetMedyalari.sonrakiDeneme} end)`,
+    })
+    .from(sohbetMedyalari)
+    .where(eq(sohbetMedyalari.durum, "bekliyor"))
+    .get();
+  return r?.t == null ? null : new Date(Number(r.t));
+}
+
+/** Sahiplenme bu kadar sürer. Süre dolunca satır yeniden denenebilir (çöken indirme takılı kalmasın). */
+export const MEDYA_SAHIPLIK_MS = 5 * 60 * 1000;
+
+/**
+ * İndirmeden önce satırı atomik olarak alır: sonraki deneme 5 dk ileri, durum bekliyor (alınamadı da alınır).
+ * Deneme sayacı değişmez. Koşul tutmazsa null (başkası sahiplenmiş ya da sırası gelmemiş).
+ */
+export function medyaSahiplen(m: Pick<SohbetMedyasi, "id" | "tenantId" | "mesajId">, simdi: Date): Date | null {
+  const sahip = new Date(simdi.getTime() + MEDYA_SAHIPLIK_MS);
+  return db.transaction(() => {
+    const r = db
+      .update(sohbetMedyalari)
+      .set({ durum: "bekliyor", sonrakiDeneme: sahip, neden: "İndiriliyor" })
+      .where(
+        and(
+          eq(sohbetMedyalari.tenantId, m.tenantId),
+          eq(sohbetMedyalari.id, m.id),
+          inArray(sohbetMedyalari.durum, ["bekliyor", "alinamadi"]),
+          or(isNull(sohbetMedyalari.sonrakiDeneme), lte(sohbetMedyalari.sonrakiDeneme, simdi), ne(sohbetMedyalari.neden, "İndiriliyor")),
+        ),
+      )
+      .returning({ id: sohbetMedyalari.id })
+      .all();
+    if (r.length === 0) return null;
+    surumArtir(m.tenantId, m.mesajId ? [m.mesajId] : []);
+    return sahip;
+  });
+}
+
+/** Sonucu yalnızca bu sahiplenme dururken yazar. Başarılı indirme "alınamadı"yı da ezer. Deneme sayacı elle sıfırlanmaz. */
+export function medyaSahipYaz(m: Pick<SohbetMedyasi, "id" | "tenantId" | "mesajId">, sahip: Date, g: MedyaGuncellemesi): boolean {
+  return db.transaction(() => {
+    const r = db
+      .update(sohbetMedyalari)
+      .set(g)
+      .where(
+        and(
+          eq(sohbetMedyalari.tenantId, m.tenantId),
+          eq(sohbetMedyalari.id, m.id),
+          eq(sohbetMedyalari.sonrakiDeneme, sahip),
+          inArray(sohbetMedyalari.durum, ["bekliyor", "alinamadi"]),
+        ),
+      )
+      .returning({ id: sohbetMedyalari.id })
+      .all();
+    if (r.length === 0) return false;
+    surumArtir(m.tenantId, m.mesajId ? [m.mesajId] : []);
+    return true;
+  });
 }
 
 /** Çalışma alanının indirilmiş medyasının toplam boyutu (kota). */

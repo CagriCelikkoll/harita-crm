@@ -30,6 +30,7 @@ import {
   GERI_AL_MS,
   gelenKutusuFiltresiCoz,
   gelenKutusuTercihi,
+  alintiEtiketi,
   MEDYA_TURLERI,
   MESAJ_TUR_ADLARI,
   mesajOzeti,
@@ -647,6 +648,16 @@ function SohbetEkrani(props: {
     else bildir("Gönderildi.");
   };
 
+  const medyayiTekrarDene = async (medyaId: string) => {
+    const y = await apiIstek<{ mesaj: SohbetMesajiDto }>(`/api/sohbetler/${s.id}/medya/${medyaId}/tekrar`, { method: "POST" });
+    if (!y.ok) return bildir(y.durum === 429 ? "Biraz sonra tekrar deneyin" : y.hata, "hata");
+    props.onMesaj(y.veri.mesaj);
+    const d = y.veri.mesaj.medya;
+    if (d?.neden === "İndiriliyor") bildir("Fotoğraf zaten indiriliyor");
+    else if (d?.durum === "indirildi") bildir("Dosya indirildi.");
+    else if (d?.neden) bildir(d.neden, "hata");
+  };
+
   return (
     <div className="grid min-h-[70dvh] grid-cols-[minmax(0,1fr)] content-start gap-4 xl:grid-cols-[minmax(0,1fr)_260px]">
       {/* Geniş ekranda kart ekran yüksekliğiyle sınırlı: ek eklenince yazma alanı büyür, mesaj listesi küçülür; "Gönder"
@@ -734,7 +745,16 @@ function SohbetEkrani(props: {
             </button>
           )}
           {mesajlar.map((m) => (
-            <Balon key={m.id} m={m} sohbetId={s.id} onSohbetAc={props.onSohbetAc} onYanitla={yanitlanabilir ? setYanitlanan : undefined} onTekrar={tekrarDene} />
+            <Balon
+              key={m.id}
+              m={m}
+              sohbetId={s.id}
+              kisi={{ ad: s.ad, telefon: s.telefon }}
+              onSohbetAc={props.onSohbetAc}
+              onYanitla={yanitlanabilir ? setYanitlanan : undefined}
+              onTekrar={tekrarDene}
+              onMedyaTekrar={medyayiTekrarDene}
+            />
           ))}
         </div>
 
@@ -938,13 +958,38 @@ function gonderGorunsun(form: HTMLFormElement | null) {
 }
 
 /** Gelen fotoğraf (satır içi), ses ve video (oynatıcı) ve belge (indirme bağlantısı); indirilemediyse nedeni. */
-function MedyaGosterimi({ medya, tur }: { medya: MedyaDto; tur: SohbetMesajiDto["tur"] }) {
+function MedyaGosterimi({ medya, tur, onTekrar }: { medya: MedyaDto; tur: SohbetMesajiDto["tur"]; onTekrar?: (medyaId: string) => Promise<void> }) {
   const adres = `/api/medya/${medya.id}`;
   const ad = MESAJ_TUR_ADLARI[tur];
+  const [deneniyor, setDeneniyor] = useState(false);
+  const yeniden = (medya.durum === "bekliyor" || medya.durum === "alinamadi") && medya.neden !== "İndiriliyor";
   if (medya.durum !== "indirildi" || !medya.gorunum) {
     return (
-      <div className="mb-1 rounded-md bg-segment px-2 py-1 text-xs text-metin-ikincil">
-        [{ad}] {medya.neden ?? "görüntülenemiyor, telefondan bakın"}
+      <div className="mb-1 flex flex-col items-start gap-1 rounded-md bg-segment px-2 py-1 text-xs text-metin-ikincil">
+        {medya.durum === "alinamadi" ? (
+          <>
+            <span className="font-medium text-metin">{ad} alınamadı</span>
+            {medya.neden && <span>{medya.neden}</span>}
+          </>
+        ) : (
+          <span>
+            [{ad}] {medya.neden ?? "görüntülenemiyor, telefondan bakın"}
+          </span>
+        )}
+        {yeniden && onTekrar && (
+          <Dugme
+            tur="metin"
+            yukleniyor={deneniyor}
+            aria-label={`${ad} için indirmeyi tekrar dene`}
+            onClick={async () => {
+              setDeneniyor(true);
+              await onTekrar(medya.id);
+              setDeneniyor(false);
+            }}
+          >
+            Tekrar dene
+          </Dugme>
+        )}
       </div>
     );
   }
@@ -988,8 +1033,8 @@ function MedyaGosterimi({ medya, tur }: { medya: MedyaDto; tur: SohbetMesajiDto[
 }
 
 /** Alıntı kutusu: yanıtlanan mesaj (tıklayınca ona kayar). */
-function Alinti({ yanit, giden }: { yanit: NonNullable<SohbetMesajiDto["yanit"]>; giden: boolean }) {
-  const kim = yanit.yon === "giden" ? "Siz" : yanit.yon === "gelen" ? "Müşteri" : null;
+function Alinti({ yanit, giden, kisi }: { yanit: NonNullable<SohbetMesajiDto["yanit"]>; giden: boolean; kisi: { ad: string; telefon: string | null } }) {
+  const kim = alintiEtiketi(yanit.yon, kisi);
   const icerik = (
     <>
       {kim && <span className="block font-semibold text-ana-koyu">{kim}</span>}
@@ -1076,15 +1121,19 @@ function SablonIletisi({ metin, gorsel }: { metin: string; gorsel: string | null
 function Balon({
   m,
   sohbetId,
+  kisi,
   onSohbetAc,
   onYanitla,
   onTekrar,
+  onMedyaTekrar,
 }: {
   m: SohbetMesajiDto;
   sohbetId: string;
+  kisi: { ad: string; telefon: string | null };
   onSohbetAc: (id: string) => void;
   onYanitla?: (m: SohbetMesajiDto) => void;
   onTekrar: (m: SohbetMesajiDto) => Promise<void>;
+  onMedyaTekrar: (medyaId: string) => Promise<void>;
 }) {
   const giden = m.yon === "giden";
   const etiket = kaynakEtiketi(m);
@@ -1096,9 +1145,9 @@ function Balon({
     <div id={`mesaj-${m.id}`} className={`group flex items-center gap-1 ${giden ? "flex-row-reverse" : ""}`}>
       <div className={`max-w-[85%] rounded-xl px-3 py-2 text-sm ${giden ? "bg-ana-acik" : "bg-white"}`}>
         {etiket && <div className="mb-0.5 text-xs font-semibold text-ana-koyu">{etiket}</div>}
-        {m.yanit && <Alinti yanit={m.yanit} giden={giden} />}
+        {m.yanit && <Alinti yanit={m.yanit} giden={giden} kisi={kisi} />}
         {m.medya ? (
-          <MedyaGosterimi medya={m.medya} tur={m.tur} />
+          <MedyaGosterimi medya={m.medya} tur={m.tur} onTekrar={onMedyaTekrar} />
         ) : (
           medya && (
             <div className="mb-1 rounded-md bg-segment px-2 py-1 text-xs text-metin-ikincil">
@@ -1436,7 +1485,9 @@ ${m}` : v.metin));
         {props.yanitlanan && (
           <div className="flex items-start gap-2 rounded-md border-l-4 border-ana bg-zemin px-3 py-2 text-xs">
             <div className="min-w-0 flex-1">
-              <span className="font-semibold text-ana-koyu">Yanıtlanıyor: {props.yanitlanan.yon === "giden" ? "Siz" : "Müşteri"}</span>
+              <span className="font-semibold text-ana-koyu">
+                Yanıtlanıyor: {alintiEtiketi(props.yanitlanan.yon, { ad: props.a.sohbet.ad, telefon: props.a.sohbet.telefon })}
+              </span>
               <p className="line-clamp-2 wrap-anywhere text-metin-ikincil">{mesajOzeti(props.yanitlanan)}</p>
             </div>
             <button type="button" className="dugme-ikon !size-7" aria-label="Yanıtı iptal et" onClick={props.onYanitIptal}>

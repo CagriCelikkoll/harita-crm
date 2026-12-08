@@ -18,7 +18,10 @@ const { kisileriEkle } = await import("@/server/repo/kayitlar");
 const { baglantiGetir } = await import("@/server/repo/whatsapp-baglantilari");
 const gk = await import("@/server/repo/gelen-kutusu");
 const { isciTuru } = await import("@/server/servisler/isci");
-const { medyalariIndir, MEDYA_AZAMI_DENEME } = await import("@/server/servisler/medya");
+const { medyalariIndir, gelenMedyayiYenidenIndir, medyaTekrarAlanSiniri, medyaTekrarMedyaSiniri, MEDYA_AZAMI_DENEME, MEDYA_VAZGEC_MS } = await import("@/server/servisler/medya");
+const { sonrakiMedyaDenemesi, medyaSahiplen, MEDYA_SAHIPLIK_MS, indirilecekMedyalar } = await import("@/server/repo/sistem/medya");
+const { medyaDenemeAraligiMs } = await import("@/lib/medya-indirme");
+const medyaTekrarRotasi = await import("@/app/api/sohbetler/[id]/medya/[medyaId]/tekrar/route");
 const { medyaBakimi, medyaKlasoru, medyaTamYolu } = await import("@/server/servisler/medya-dosyalari");
 const servis = await import("@/server/servisler/gelen-kutusu");
 const wa = await import("@/server/servisler/whatsapp-api");
@@ -36,6 +39,8 @@ let sayac = 0;
 beforeEach(() => {
   mockWhatsappSifirla();
   oturum.ctx = null;
+  medyaTekrarMedyaSiniri.sifirla();
+  medyaTekrarAlanSiniri.sifirla();
 });
 
 type Numara = { id: string; phoneId: string; waba: string; kimlik: string };
@@ -82,6 +87,8 @@ const icerik = (bayt: number, dolgu = 7) => new Uint8Array(bayt).fill(dolgu);
 const mesajlar = (ctx: TenantContext, n: Numara, leadId: string) => gk.sohbetMesajlariGetir(ctx, gk.sohbetBul(ctx, n.id, leadId)!.id);
 const sonMedya = (ctx: TenantContext, n: Numara, leadId: string) => mesajlar(ctx, n, leadId).at(-1)!.medya!;
 const medyaIste = (id: string, sorgu = "") => medyaRotasi.GET(new Request(`https://crm.ornek.test/api/medya/${id}${sorgu}`), { params: Promise.resolve({ id }) });
+/** Sonraki testin "şimdi"si bu satırların deneme anını geçmiş olmasın. */
+const bekleyenleriKapat = () => db.$client.prepare("update sohbet_medyalari set durum = 'hata', sonraki_deneme = null where durum = 'bekliyor'").run();
 
 describe("webhook", () => {
   it("fotoğraf, belge, ses ve videoda 'bekliyor' satırı ekler, Meta'ya istek yapmaz; konumda medya satırı yok", async () => {
@@ -291,29 +298,261 @@ describe("indirme kuralları", () => {
     expect(kalan).toEqual([]);
   });
 
-  it("geçici hata yeniden denenir (artan aralıkla), deneme hakkı bitince 'hata'; Meta'da yoksa (404) hemen 'hata'", async () => {
+  it("geçici hata yeniden denenir (önce 10 sn, 30 sn, 1 dk, 2 dk), nedeni satıra ve günlüğe yazılır; 6. denemede 'alınamadı'; 404 hemen 'hata'", async () => {
     const { ctx, n, tel, leadId } = await alan("Deneme");
     mockWhatsapp.medyalar.set("5001", { icerik: icerik(100), mime: "image/jpeg" });
     await medyaGonder(n, tel, "image", { id: "5001", mime_type: "image/jpeg" });
-    let simdi = new Date();
-    for (let i = 1; i < MEDYA_AZAMI_DENEME; i++) {
+    const gunluk: string[] = [];
+    const spy = vi.spyOn(console, "error").mockImplementation((...parca) => {
+      gunluk.push(parca.map(String).join(" "));
+    });
+    try {
+      let simdi = new Date("2026-12-08T12:41:00.000Z");
+      for (let i = 1; i < MEDYA_AZAMI_DENEME; i++) {
+        mockWhatsapp.hata = new GraphHatasi("Service unavailable", 503);
+        expect(await medyalariIndir({ simdi: () => simdi })).toMatchObject({ bekletilen: 1, hata: 0 });
+        const m = sonMedya(ctx, n, leadId);
+        expect(m).toMatchObject({ durum: "bekliyor", deneme: i });
+        expect(m.neden).toBe("Meta medyayı vermedi (HTTP 503)");
+        // Aralık milisaniyedir; saat dilimi eklenmez (12:41Z + 10 sn = 12:41:10Z).
+        expect(m.sonrakiDeneme!.getTime() - simdi.getTime()).toBe(medyaDenemeAraligiMs(i));
+        expect(sonrakiMedyaDenemesi(simdi)!.getTime()).toBe(m.sonrakiDeneme!.getTime());
+        // Sırası gelmeden alınmaz.
+        expect(await medyalariIndir({ simdi: () => simdi })).toMatchObject({ bekletilen: 0, indirilen: 0 });
+        simdi = new Date(m.sonrakiDeneme!.getTime());
+      }
+      expect(gunluk[0]).toContain("[gelen medya]");
+      expect(gunluk[0]).toContain("HTTP 503");
+      expect(gunluk[0]).toContain("Meta -");
+      expect(gunluk.join("\n")).not.toContain("Service unavailable");
+      expect(gunluk.join("\n")).not.toContain("anahtar");
+      expect(gunluk.join("\n")).not.toMatch(/https?:\/\//);
       mockWhatsapp.hata = new GraphHatasi("Service unavailable", 503);
-      expect(await medyalariIndir({ simdi: () => simdi })).toMatchObject({ bekletilen: 1 });
-      const m = sonMedya(ctx, n, leadId);
-      expect(m).toMatchObject({ durum: "bekliyor", deneme: i, neden: "Yükleniyor (yeniden denenecek)" });
-      expect(m.sonrakiDeneme!.getTime()).toBe(simdi.getTime() + 2 ** i * 60_000);
-      // Sırası gelmeden alınmaz.
-      expect(await medyalariIndir({ simdi: () => simdi })).toMatchObject({ bekletilen: 0, indirilen: 0 });
-      simdi = new Date(m.sonrakiDeneme!.getTime());
-    }
-    mockWhatsapp.hata = new GraphHatasi("Service unavailable", 503);
-    expect(await medyalariIndir({ simdi: () => simdi })).toMatchObject({ hata: 1 });
-    expect(sonMedya(ctx, n, leadId)).toMatchObject({ durum: "hata", deneme: MEDYA_AZAMI_DENEME });
-    expect(sonMedya(ctx, n, leadId).neden).toMatch(/^İndirilemedi \(5 deneme/);
+      expect(await medyalariIndir({ simdi: () => simdi })).toMatchObject({ hata: 1 });
+      expect(sonMedya(ctx, n, leadId)).toMatchObject({ durum: "alinamadi", deneme: MEDYA_AZAMI_DENEME });
+      expect(sonMedya(ctx, n, leadId).neden).toContain("HTTP 503");
 
-    await medyaGonder(n, tel, "image", { id: "5999", mime_type: "image/jpeg" }); // Meta'da yok
-    expect(await medyalariIndir({ simdi: () => simdi })).toMatchObject({ hata: 1 });
-    expect(sonMedya(ctx, n, leadId)).toMatchObject({ durum: "hata", deneme: 0, neden: "Meta medyayı vermedi (HTTP 404); telefondan bakın" });
+      await medyaGonder(n, tel, "image", { id: "5999", mime_type: "image/jpeg" }); // Meta'da yok
+      expect(await medyalariIndir({ simdi: () => simdi })).toMatchObject({ hata: 1 });
+      const yok = sonMedya(ctx, n, leadId);
+      expect(yok.durum).toBe("hata");
+      expect(yok.neden).toContain("HTTP 404");
+    } finally {
+      spy.mockRestore();
+    }
+  });
+
+  it("iki fotoğraf da sıraya girer; 24 saat dolmuşsa geçici hata 'alınamadı' olur, HEIC bekletilmez", async () => {
+    const { ctx, n, tel, leadId } = await alan("IkiFoto");
+    mockWhatsapp.medyalar.set("5101", { icerik: icerik(100), mime: "image/jpeg" });
+    mockWhatsapp.medyalar.set("5102", { icerik: icerik(100), mime: "image/jpeg" });
+    await medyaGonder(n, tel, "image", { id: "5101", mime_type: "image/jpeg" });
+    await medyaGonder(n, tel, "image", { id: "5102", mime_type: "image/jpeg" });
+    const simdi = new Date("2026-12-08T12:53:00.000Z");
+    // Sahte istemci hatayı tek çağrıda tüketir: her fotoğraf kendi turunda (adet 1) düşer.
+    for (let i = 0; i < 2; i++) {
+      mockWhatsapp.hata = new GraphHatasi("Service unavailable", 503);
+      await medyalariIndir({ simdi: () => simdi, adet: 1 });
+    }
+    const ikisi = mesajlar(ctx, n, leadId).map((x) => x.medya!);
+    expect(ikisi).toHaveLength(2);
+    for (const m of ikisi) {
+      expect(m).toMatchObject({ durum: "bekliyor", deneme: 1 });
+      expect(m.sonrakiDeneme!.getTime() - simdi.getTime()).toBe(10_000);
+    }
+
+    await medyaGonder(n, tel, "image", { id: "5103", mime_type: "image/jpeg" }, new Date(simdi.getTime() - MEDYA_VAZGEC_MS - 60_000));
+    mockWhatsapp.medyalar.set("5103", { icerik: icerik(100), mime: "image/jpeg" });
+    mockWhatsapp.hata = new GraphHatasi("timeout", 0);
+    await medyalariIndir({ simdi: () => simdi });
+    // Eski tarihli mesaj listede sonda değil (sıra tarihe göredir).
+    const eski = mesajlar(ctx, n, leadId).find((m) => simdi.getTime() - m.tarih.getTime() >= MEDYA_VAZGEC_MS)!.medya!;
+    expect(eski.durum).toBe("alinamadi");
+    expect(eski.neden).toBe("Bağlantı zaman aşımı");
+
+    await medyaGonder(n, tel, "image", { id: "5104", mime_type: "image/heic" });
+    await medyaGonder(n, tel, "image", { id: "5105", mime_type: "image/heif" });
+    const oncekiIndirme = mockWhatsapp.medyaIndirmeleri.length;
+    await medyalariIndir({ simdi: () => simdi });
+    const [heic, heif] = mesajlar(ctx, n, leadId).slice(-2).map((x) => x.medya!);
+    expect(heic.neden).toBe("Desteklenmeyen dosya türü (image/heic); telefondan bakın");
+    expect(heif.neden).toBe("Desteklenmeyen dosya türü (image/heif); telefondan bakın");
+    expect(heic.durum).toBe("reddedildi");
+    expect(heif.durum).toBe("reddedildi");
+    expect(mockWhatsapp.medyaIndirmeleri.length).toBe(oncekiIndirme);
+    bekleyenleriKapat();
+  });
+
+  it("Tekrar dene, sırası gelmemiş ya da alınamayan medyayı hemen indirir; başka çalışma alanı 404", async () => {
+    const { ctx, n, tel, leadId } = await alan("TekrarIndir");
+    const foto = icerik(80, 4);
+    mockWhatsapp.medyalar.set("5201", { icerik: foto, mime: "image/jpeg" });
+    await medyaGonder(n, tel, "image", { id: "5201", mime_type: "image/jpeg" });
+    const simdi = new Date();
+    mockWhatsapp.hata = new GraphHatasi("Service unavailable", 503);
+    await medyalariIndir({ simdi: () => simdi });
+    const bekleyen = sonMedya(ctx, n, leadId);
+    expect(bekleyen.sonrakiDeneme!.getTime()).toBeGreaterThan(simdi.getTime());
+    expect(await medyalariIndir({ simdi: () => simdi })).toMatchObject({ bekletilen: 0, indirilen: 0 });
+
+    const sohbetId = gk.sohbetBul(ctx, n.id, leadId)!.id;
+    const y = await medyaTekrarRotasi.POST(new Request("https://crm.ornek.test/api/x", { method: "POST" }), {
+      params: Promise.resolve({ id: sohbetId, medyaId: bekleyen.id }),
+    });
+    expect(y.status).toBe(200);
+    const govde = (await y.json()) as { mesaj: { medya: { durum: string; boyut: number } } };
+    expect(govde.mesaj.medya).toMatchObject({ durum: "indirildi", boyut: 80 });
+
+    db.$client.prepare("update sohbet_medyalari set durum = 'alinamadi', neden = 'HTTP 503', sonraki_deneme = null where id = ?").run(bekleyen.id);
+    medyaTekrarMedyaSiniri.sifirla();
+    medyaTekrarAlanSiniri.sifirla();
+    const denemeOnce = db.$client.prepare("select deneme from sohbet_medyalari where id = ?").get(bekleyen.id) as { deneme: number };
+    mockWhatsapp.hata = new GraphHatasi("Service unavailable EAAAsupersecret /data/medya/gizli.jpg", 503, 2);
+    const yine = await medyaTekrarRotasi.POST(new Request("https://crm.ornek.test/api/x", { method: "POST" }), {
+      params: Promise.resolve({ id: sohbetId, medyaId: bekleyen.id }),
+    });
+    expect(yine.status).toBe(200);
+    const yineGovde = (await yine.json()) as { mesaj: { medya: { durum: string; neden: string } } };
+    expect(yineGovde.mesaj.medya.durum).toBe("bekliyor");
+    expect(yineGovde.mesaj.medya.neden).toBe("Meta medyayı vermedi (HTTP 503)");
+    expect(yineGovde.mesaj.medya.neden).not.toContain("EAAA");
+    expect(yineGovde.mesaj.medya.neden).not.toContain("/data/medya");
+    const denemeSonra = db.$client.prepare("select deneme from sohbet_medyalari where id = ?").get(bekleyen.id) as { deneme: number };
+    expect(denemeSonra.deneme).toBe(denemeOnce.deneme + 1);
+    expect(denemeSonra.deneme).toBeGreaterThan(0);
+
+    const yabanci = await alan("TekrarYabanci");
+    oturum.ctx = yabanci.ctx;
+    const yasak = await medyaTekrarRotasi.POST(new Request("https://crm.ornek.test/api/x", { method: "POST" }), {
+      params: Promise.resolve({ id: sohbetId, medyaId: bekleyen.id }),
+    });
+    expect(yasak.status).toBe(404);
+    bekleyenleriKapat();
+  });
+
+  it("HTTP 429 geçicidir; belirsiz webhook türü Graph türü ve imzayla karara bağlanır; başka sohbet 404", async () => {
+    const { ctx, n, tel, leadId } = await alan("BelirsizTur");
+    const simdi = new Date();
+    mockWhatsapp.medyalar.set("5301", { icerik: icerik(20), mime: "image/jpeg" });
+    await medyaGonder(n, tel, "image", { id: "5301", mime_type: "image/jpeg" });
+    mockWhatsapp.hata = new GraphHatasi("slow down", 429);
+    await medyalariIndir({ simdi: () => simdi });
+    const bekleyen = sonMedya(ctx, n, leadId);
+    expect(bekleyen).toMatchObject({ durum: "bekliyor", neden: "Meta medyayı vermedi (HTTP 429)" });
+    expect(new GraphHatasi("slow down", 429).gecici).toBe(true);
+
+    const jpeg = icerik(32, 4);
+    jpeg.set([0xff, 0xd8, 0xff]);
+    mockWhatsapp.medyalar.set("5302", { icerik: jpeg, mime: "image/jpeg" });
+    await medyaGonder(n, tel, "image", { id: "5302", mime_type: "application/octet-stream" });
+    await medyalariIndir({ simdi: () => simdi });
+    expect(sonMedya(ctx, n, leadId)).toMatchObject({ durum: "indirildi", mime: "image/jpeg" });
+
+    mockWhatsapp.medyalar.set("5303", { icerik: icerik(32, 9), mime: "image/jpeg" });
+    await medyaGonder(n, tel, "image", { id: "5303", mime_type: "application/octet-stream" });
+    await medyalariIndir({ simdi: () => simdi });
+    expect(sonMedya(ctx, n, leadId).neden).toBe("Desteklenmeyen dosya türü (image/jpeg); telefondan bakın");
+
+    mockWhatsapp.medyalar.set("5304", { icerik: icerik(16), mime: "image/heic" });
+    await medyaGonder(n, tel, "image", { id: "5304", mime_type: "application/octet-stream" });
+    const indirme = mockWhatsapp.medyaIndirmeleri.length;
+    await medyalariIndir({ simdi: () => simdi });
+    expect(sonMedya(ctx, n, leadId).neden).toBe("Desteklenmeyen dosya türü (image/heic); telefondan bakın");
+    expect(mockWhatsapp.medyaIndirmeleri.length).toBe(indirme);
+
+    const tel2 = `90533${String(8100000 + sayac).padStart(7, "0")}`;
+    const [k2] = kisileriEkle(ctx, [{ kaynak: "elle", ekTelefon: `+${tel2}`, isletmeAdi: "Öteki", aliciTuru: "tacir_esnaf", etiketler: [] }], "test");
+    await medyaGonder(n, tel2, "image", { id: "5305", mime_type: "image/jpeg" });
+    const sohbet2 = gk.sohbetBul(ctx, n.id, k2.id)!;
+    const birinci = mesajlar(ctx, n, leadId)[0].medya!;
+    const y = await medyaTekrarRotasi.POST(new Request("https://crm.ornek.test/api/x", { method: "POST" }), {
+      params: Promise.resolve({ id: sohbet2.id, medyaId: birinci.id }),
+    });
+    expect(y.status).toBe(404);
+    bekleyenleriKapat();
+  });
+
+  it("işçi ve tekrar dene aynı satırı paylaşamaz; sahiplenme 5 dk sonra düşer; hız sınırı 429", async () => {
+    const { ctx, n, tel, leadId } = await alan("Yaris");
+    const foto = icerik(40, 6);
+    foto.set([0xff, 0xd8, 0xff]);
+    mockWhatsapp.medyalar.set("5401", { icerik: foto, mime: "image/jpeg" });
+    await medyaGonder(n, tel, "image", { id: "5401", mime_type: "image/jpeg" });
+    const kayit = sonMedya(ctx, n, leadId);
+    const sohbetId = gk.sohbetBul(ctx, n.id, leadId)!.id;
+    const once = mockWhatsapp.medyaIndirmeleri.length;
+    await Promise.allSettled([medyalariIndir(), gelenMedyayiYenidenIndir(ctx, sohbetId, kayit.id)]);
+    expect(mockWhatsapp.medyaIndirmeleri.length - once).toBe(1);
+    const indi = sonMedya(ctx, n, leadId);
+    expect(indi.durum).toBe("indirildi");
+    expect(fs.existsSync(medyaTamYolu(indi.yol!))).toBe(true);
+
+    mockWhatsapp.medyalar.set("5402", { icerik: icerik(20), mime: "image/jpeg" });
+    await medyaGonder(n, tel, "image", { id: "5402", mime_type: "image/jpeg" });
+    const bekleyen = sonMedya(ctx, n, leadId);
+    const simdi = new Date();
+    const sahip = medyaSahiplen(bekleyen, simdi);
+    expect(sahip).not.toBeNull();
+    expect(indirilecekMedyalar(simdi, 10).some((x) => x.id === bekleyen.id)).toBe(false);
+    expect(indirilecekMedyalar(new Date(simdi.getTime() + MEDYA_SAHIPLIK_MS), 10).some((x) => x.id === bekleyen.id)).toBe(true);
+    expect(medyaSahiplen(bekleyen, simdi)).toBeNull();
+
+    mockWhatsapp.medyalar.set("5403", { icerik: icerik(20), mime: "image/jpeg" });
+    await medyaGonder(n, tel, "image", { id: "5403", mime_type: "image/jpeg" });
+    const hizli = sonMedya(ctx, n, leadId);
+    const sohbet = gk.sohbetBul(ctx, n.id, leadId)!.id;
+    medyaTekrarMedyaSiniri.sifirla();
+    const [ilk, ikinci] = await Promise.all([
+      medyaTekrarRotasi.POST(new Request("https://crm.ornek.test/api/x", { method: "POST" }), { params: Promise.resolve({ id: sohbet, medyaId: hizli.id }) }),
+      medyaTekrarRotasi.POST(new Request("https://crm.ornek.test/api/x", { method: "POST" }), { params: Promise.resolve({ id: sohbet, medyaId: hizli.id }) }),
+    ]);
+    const durumlar = [ilk.status, ikinci.status].sort();
+    expect(durumlar).toEqual([200, 429]);
+    const reddedilen = ilk.status === 429 ? ilk : ikinci;
+    expect((await reddedilen.json()).hata).toBe("Biraz sonra tekrar deneyin");
+    medyaTekrarAlanSiniri.sifirla();
+    for (let i = 0; i < 10; i++) expect(medyaTekrarAlanSiniri.izinVer(ctx.tenantId)).toBe(true);
+    expect(medyaTekrarAlanSiniri.izinVer(ctx.tenantId)).toBe(false);
+    bekleyenleriKapat();
+  });
+
+  it("8 günlük alınamadı medya tekrar denemede sürenin dolduğunu yazar; kota doluysa disk uyarısı yazılır", async () => {
+    const { ctx, n, tel, leadId } = await alan("EskiAlinamadi");
+    mockWhatsapp.medyalar.set("5701", { icerik: icerik(20), mime: "image/jpeg" });
+    await medyaGonder(n, tel, "image", { id: "5701", mime_type: "image/jpeg" }, new Date(Date.now() - 8 * GUN));
+    const eski = sonMedya(ctx, n, leadId);
+    db.$client.prepare("update sohbet_medyalari set durum = 'alinamadi', neden = 'eski neden', sonraki_deneme = null where id = ?").run(eski.id);
+    const sohbetId = gk.sohbetBul(ctx, n.id, leadId)!.id;
+    const indirme = mockWhatsapp.medyaIndirmeleri.length;
+    const y = await medyaTekrarRotasi.POST(new Request("https://crm.ornek.test/api/x", { method: "POST" }), {
+      params: Promise.resolve({ id: sohbetId, medyaId: eski.id }),
+    });
+    expect(y.status).toBe(200);
+    expect(((await y.json()) as { mesaj: { medya: { durum: string; neden: string } } }).mesaj.medya).toMatchObject({
+      durum: "hata",
+      neden: "Meta'daki süresi doldu (7 gün); telefondan bakın",
+    });
+    expect(mockWhatsapp.medyaIndirmeleri.length).toBe(indirme);
+
+    mockWhatsapp.medyalar.set("5702", { icerik: icerik(20), mime: "image/jpeg" });
+    await medyaGonder(n, tel, "image", { id: "5702", mime_type: "image/jpeg" });
+    const dolu = sonMedya(ctx, n, leadId);
+    db.$client.prepare("update sohbet_medyalari set durum = 'indirildi', boyut = ? where id = ?").run(MEDYA_KOTA_BAYT, dolu.id);
+    mockWhatsapp.medyalar.set("5703", { icerik: icerik(20), mime: "image/jpeg" });
+    await medyaGonder(n, tel, "image", { id: "5703", mime_type: "image/jpeg" });
+    const kota = sonMedya(ctx, n, leadId);
+    db.$client.prepare("update sohbet_medyalari set durum = 'alinamadi', neden = 'eski neden', sonraki_deneme = null where id = ?").run(kota.id);
+    medyaTekrarMedyaSiniri.sifirla();
+    const once = Date.now();
+    const y2 = await medyaTekrarRotasi.POST(new Request("https://crm.ornek.test/api/x", { method: "POST" }), {
+      params: Promise.resolve({ id: sohbetId, medyaId: kota.id }),
+    });
+    expect(y2.status).toBe(200);
+    const govde = (await y2.json()) as { mesaj: { medya: { durum: string; neden: string } } };
+    expect(govde.mesaj.medya).toMatchObject({ durum: "bekliyor", neden: "Medya için ayrılan disk alanı doldu" });
+    const sonra = db.$client.prepare("select sonraki_deneme from sohbet_medyalari where id = ?").get(kota.id) as { sonraki_deneme: number };
+    expect(sonra.sonraki_deneme).toBeGreaterThan(once + 50 * 60_000);
+    bekleyenleriKapat();
   });
 
   it("Meta'daki ömrü (7 gün) dolan medya indirilmez; kota doluysa medya bekler ve sonra indirilir", async () => {

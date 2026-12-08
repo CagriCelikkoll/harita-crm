@@ -52,12 +52,21 @@ export const medyaIndirilir = (t: SohbetMesajTuru): t is IndirilenMedyaTuru => (
 export const MEDYA_KOTA_BAYT = 5 * 1024 * 1024 * 1024;
 
 /**
- * bekliyor: işçi indirecek (geçici hatada yeniden dener); indirildi; hata: indirilemedi (Meta'daki süre doldu, kalıcı
- * hata ya da deneme hakkı bitti); reddedildi: tür, boyut, adres ya da özet (sha256) kurala uymadı; silindi: saklama
- * süresi doldu.
+ * bekliyor: işçi indirecek (geçici hatada yeniden dener); indirildi; hata: kalıcı (süre doldu, 404, yetki);
+ * alinamadi: deneme hakkı ya da 24 saat doldu, gelen kutusundan yeniden denenebilir; reddedildi: tür, boyut, adres
+ * ya da özet kurala uymadı; silindi: saklama süresi doldu.
  */
-export const MEDYA_DURUMLARI = ["bekliyor", "indirildi", "hata", "reddedildi", "silindi"] as const;
+export const MEDYA_DURUMLARI = ["bekliyor", "indirildi", "hata", "alinamadi", "reddedildi", "silindi"] as const;
 export type MedyaDurumu = (typeof MEDYA_DURUMLARI)[number];
+
+/** Alıntı etiketi: "Siz" yalnızca bizim gönderdiğimiz mesajda. Müşterininki adı, yoksa numarası. */
+export function alintiEtiketi(yon: MesajYonu | null | undefined, kisi: { ad?: string | null; telefon?: string | null }): string | null {
+  if (yon === "giden") return "Siz";
+  if (yon !== "gelen") return null;
+  const ad = kisi.ad?.trim();
+  if (ad && ad !== "İsimsiz kişi") return ad;
+  return kisi.telefon?.trim() || "Müşteri";
+}
 
 /** Gösterim biçimi: görseller satır içi, ses ve video oynatıcıyla (dosya olarak iner), belge indirme bağlantısıyla. */
 export type MedyaGorunumu = "gorsel" | "ses" | "video" | "belge";

@@ -108,9 +108,9 @@ export class GraphHatasi extends Error {
     super(mesaj);
     this.name = "GraphHatasi";
   }
-  /** Yeniden denemeye değer mi (ağ, 5xx, hız sınırı). */
+  /** Yeniden denemeye değer mi (ağ, 5xx, HTTP 429, hız sınırı kodu). Meta kodu olmayan HTTP 429 de geçicidir. */
   get gecici(): boolean {
-    return this.http === 0 || this.http >= 500 || this.kod === 4 || this.kod === 80007 || this.kod === 130429;
+    return this.http === 0 || this.http === 429 || this.http >= 500 || this.kod === 4 || this.kod === 80007 || this.kod === 130429;
   }
   /** Anahtar geçersiz / yetki yok. */
   get yetkiHatasi(): boolean {
