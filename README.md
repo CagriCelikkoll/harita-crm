@@ -127,6 +127,7 @@ npm run worker         # gönderim işçisi (ayrı süreç; aşağıda "Gönderi
 npm run tunel          # geçici https tüneli (cloudflared; yalnızca yerel WhatsApp denemesi, docs/GERCEK-KURULUM.md)
 npm run hazirlik       # ofis günü öncesi denetim (✓/✗ + çözüm; --tam: typecheck ve testler; docs/OFIS-GUNU.md)
 npm run kullanim -- <tenant-slug> [ay]   # bu ayki Places kullanımı birim ve dolar olarak (salt okunur)
+npm run istatistik -- <tenant-slug> [başlangıç YYYY-AA-GG] [bitiş YYYY-AA-GG]   # toplu istatistikler, metin + JSON (salt okunur; aşağıda "İstatistik betiği")
 npm run yedek          # günlük veritabanı yedeği (.db.gz, bütünlük denetimli, 14 gün; docs/SUNUCU-KURULUM.md). Açık anahtar varsa şifreli kopya da yazılır (docs/DIS-YEDEK.md)
 npm run yedek:geri-yukle -- <yedek> --evet   # yedekten geri yükleme (canlıda deploy/geri-yukle.sh ile)
 npm run anahtar:uret -- <env dosyası>      # eksik gizli anahtarları ve VAPID çiftini üretip dosyaya yazar (değerleri ekrana yazmaz)
@@ -165,6 +166,7 @@ Testler her dosya için geçici bir SQLite veritabanı oluşturur, migration'lar
 | `tests/yeni-duzen.test.ts` | Yeni düzen: menüdeki kullanım göstergesinin yalnızca yüzde göstermesi (`GET /api/kullanim` birim, kota ya da kalan döndürmez; %80 uyarı, dolmadan %100 yok); sekmelerde klavye, baş harfler; menü ve sayfa iskeleti ölçüleri; Ayarlar bölümlerinin role göre görünmesi (üye yalnızca kendini ilgilendirenleri) ve her bölüm sayfasının rol denetimi; çalışma alanı adı ile saklama süresinin ayrı formlardan güncellenmesi; WhatsApp kurulum adımlarının test modu kilidinden türetilmesi. || `tests/yeni-duzen.test.ts` (Grup 4–5) | Kayıtlar sekmelerinin anlamı ve sayıları, süzgeç adresi, CSV'nin sekmesiz ve sekmeli davranışı, otomatik istek kuralları, panel sekmeleri; Bölge tara sonuçlarının yeniden bulunan işletmeleri de göstermesi, süzgeç ve sabit sıra, migration 0016'nın eşleşmeleri taşıması, ekran ve eski adresin yönlendirilmesi. |
 | `tests/harita-kullanimi.test.ts` | Harita yüklemesi: `POST /api/kullanim/harita` oturumsuz 401, başka kaynaktan 403; her yüklemede "harita" kalemine ve toplama 7 birim, gövdesiz yanıt; %80 ve kota dolu iken de engellenmemesi (yüzde %100); harita kullanımının %80 otomatik gösterim sınırına ve kotaya girmesi; bileşenin harita oluşturulduktan sonra bir kez bildirmesi; **hız sınırı:** kullanıcı başına dakikada 10 sayım, fazlası 429 ve yazılmaz, aynı alandaki başka üye etkilenmez, bir dakika sonra yeniden sayılır; 24 saatte en fazla 100 sayım (700 birim). **Migration 0018:** kotaların 5 ile çarpılması (6.000 → 30.000), sayaçların kalem kalem gerçek fiyata çevrilmesi (102 eski birimlik gerçek tarama → 560 + kalemsiz), yeni alanın varsayılan 30.000 kotası. |
 | `tests/hazirlik.test.ts` | `npm run hazirlik`: gerekli ortam değişkenleri (PLACES_MOCK=false, WHATSAPP_API_MOCK boş, anahtar uzunlukları) ve gizli değerlerin hiçbir çıktıya yazılmaması; bekleyen migration sayısı; WhatsApp bağlantısı (yok, test modu, hesap kilidi); işçi kilidi (boşta, çalışan, takılı); Places doğrulaması (anahtar yoksa istek yok); cloudflared (PATH'te, kurulu ama PATH'te değil, yok); 3000 portu. `npm run kullanim`: birim ve dolar, kalemler, kalemsiz eski birimler, salt okunur veritabanında çalışması. |
+| `tests/istatistik.test.ts` | `npm run istatistik`: kayıt kaynakları, izin / RET / engel, durum ve inceleme, reklam; kampanya mesajları (gönderilen, teslim, okunan, 7 gün içinde cevap, RET; şablon bazında ve genel oranlar; test modu sayılmaz, kalıcı silinmiş kayıt sayılır); gelen kutusu (sohbet, müşterinin başlattığı, teklif / ilgi, gelen / giden, ilk yanıt süresi); Google tarama hunisi; çöpteki kayıt ve sohbetlerin sayılmaması ve ayrıca yazılması; dönem (İstanbul günü, bitiş dahil); başka çalışma alanının karışmaması; metinde ve JSON'da isim, telefon, mesaj içeriği olmaması; salt okunur veritabanında çalışması; betiğin veritabanı yoksa oluşturmadan durması ve açtığı yolu yazması. |
 | `tests/gorunurluk.test.ts` | Kullanım kalemlerinin toplamla aynı atomik ifadede artması ve iadesi; her Places çağrısının kalemi; eşikli ayırma (sonraki toplam kota × 0,8'in altında); otomatik gösterimin yalnızca adı girilmemiş kayıtlara ve %80'in altına gitmesi, eşikte istek yapmaması ve birim düşmemesi, elle Göster'in %100'e kadar sürmesi; detay panelinin otomatik açılışında aynı eşik; 30 dakikalık bellek önbelleğinin süresi, çıkış / giriş / alan değişince temizlenmesi ve tarayıcı depolaması kullanmaması; arayüzde "birim" sözcüğünün geçmemesi. |
 | `tests/tunel.test.ts` | Tünel koruması: `*.trycloudflare.com` ya da `GENEL_ADRES` alanından (Host veya X-Forwarded-Host; büyük harf, port, sondaki nokta) gelen istek yalnızca `/api/whatsapp/webhook/<kimlik>`e geçer; giriş, kayıt, sayfalar, diğer API'ler, statik dosyalar ve yol oyunları (`/../`) 404, oturum çereziyle de; `GENEL_ADRES` https değilse ya da uygulamanın kendi alanıysa korunmaz; localhost'tan oturum yönlendirmesi ve API'ler eskisi gibi; `/iletisim` yönlendirmeleri tünel host'unda uygulanmaz. **Canlı alan adı:** üretimde alan adı ve yerel adresler geçer; IP, başka alan, sahte X-Forwarded-Host ve Host'suz istek 404; geliştirmede engel yok. |
 | `tests/saglik.test.ts` | `GET /api/saglik`: veritabanı, işçi nabzı (5 dk), son günlük yedek (26 sa; klasör tanımlı değilse atlanır), disk (%5 ve 1 GB); dışarıya yalnızca `{ durum }` ve 200/503, ayrıntı yalnızca Host'u yerel ve X-Forwarded-For'suz isteğe; yanıtta yol ya da gizli değer olmaması. |
@@ -399,6 +401,46 @@ devam eder. Yukarıdaki varsayımla yeni akışta tüketim ≈ **49.000–94.000
 - **Ay sınırı:** Kota ayı **Europe/Istanbul** takvimine göredir; her ayın 1'inde 00:00'da (İstanbul) yeni sayaç
   başlar. Sayaç `usage_counters (tenant_id, ay)` satırındadır (sütun adı `places_istek_sayisi` tarihseldir, değer
   birimdir). `tests/kota-birim.test.ts` 31 Ekim 23:30 → 1 Kasım 00:30 geçişini sınar.
+
+## İstatistik betiği (`npm run istatistik`)
+
+Bir çalışma alanının toplu sayılarını önce okunur Türkçe metin, ardından `JSON:` satırından sonra JSON olarak yazar.
+Veritabanını **salt okunur** açar, hiçbir şey yazmaz. Veritabanı dosyası yoksa oluşturmadan durur. Açtığı yolu ilk
+satırda yazar. Çıktıda isim, telefon, e-posta ya da mesaj içeriği yoktur: yalnızca sayılar, çalışma alanının adı ve
+WhatsApp şablon adları yer alır.
+
+Sunucuda, uygulama kullanıcısıyla ve uygulama klasörünün içinden çalıştırın (ortam dosyası ve veritabanı yolu oradan
+okunur):
+
+```bash
+sudo -u harita -H bash -c 'cd /opt/harita-crm && npm run istatistik -- <tenant-slug>'                          # tümü
+sudo -u harita -H bash -c 'cd /opt/harita-crm && npm run istatistik -- <tenant-slug> 2026-11-01 2026-11-30'    # dönem
+sudo -u harita -H bash -c 'cd /opt/harita-crm && npm run istatistik -- <tenant-slug> 2026-11-01' > istatistik.txt
+```
+
+Slug, Ayarlar sayfasındaki komut örneğinde görünür. Tarihler `YYYY-AA-GG` biçiminde ve İstanbul takvim günüdür;
+bitiş günü dahildir. Yalnızca başlangıç verilirse bugüne kadar sayılır.
+
+Neyin sayıldığı:
+
+- **Dönem:** Kayıtlar oluşturulma, sohbetler açılma, mesajlar mesajın, kampanya mesajları gönderim, kampanyalar ve
+  taramalar oluşturulma tarihine göre süzülür.
+- **Çöp kutusu:** Çöpteki kayıtlar ve sohbetler (ve çöpteki kayda ait sohbet ile kampanya mesajları) hiçbir sayıma
+  girmez. Şu an çöpte olan kayıt ve sohbet sayısı ayrıca, dönemden bağımsız yazılır. Kalıcı silinmiş kayıtlar
+  sayılmaz; yalnızca kampanya istatistiğinde kalırlar (uygulamadaki gibi).
+- **Kayıtlar:** toplam, kaynağa göre (Google tarama, Excel / CSV içe aktarma, elle, reklam, WhatsApp'tan yazan,
+  yönlendirme), WhatsApp izni olan, RET veren, döneme engel listesine giren adres, duruma ve incelemeye göre.
+  Reklamdan gelen: kaynağı reklam olan kayıt ve reklam bilgisi (reklam kimliği) olan kişi.
+- **Kampanyalar:** test modundaki kampanyalar gerçek gönderim olmadığı için mesaj sayımına girmez. Teslim edilen:
+  Meta "delivered" ya da "read". Okunan: "read". Cevap gelen: gönderimden sonraki 7 gün içinde kişiden gelen
+  kutusuna mesaj gelmiş. RET alan: gönderimden sonra kişinin ya da gönderilen adresin engel listesine girmesi.
+  Oranlar gönderilene göre yüzdedir; genel ve şablon bazında (e-posta ve SMS kanal adıyla) verilir.
+- **Gelen kutusu:** sohbet, müşterinin başlattığı (ilk mesajı müşteriden), teklif / ilgi butonuna basılan, gelen ve
+  giden mesaj (giden kaynağa göre: temsilci, kampanya, bot …). İlk yanıt süresi: ilk müşteri mesajı ile ondan
+  sonraki ilk temsilci mesajı arası, yanıtlanmış sohbetlerin ortalaması.
+- **Google tarama:** dönemdeki tarama sayısı; bulunan işletme (bu taramaların bulduğu tekil kayıt); kayda alınan
+  ("İlgilen" denen); görüşme sonucu girilen (durumu "Yeni"den çıkan ya da görüşme sonucuyla izni kaydedilen); onay
+  alınan (görüşme sonucuyla WhatsApp izni "var").
 
 ## Zamanlanmış temizlik (`npm run cleanup`)
 
@@ -1110,6 +1152,7 @@ drizzle/                         migration SQL'leri (drizzle-kit)
 scripts/migrate.ts, cleanup.ts,  migration, günlük temizlik,
   kota.ts, sinir.ts, worker.ts   kota / günlük sınır değiştirme, gönderim işçisi
   kullanim.ts, hazirlik.ts       kullanım raporu (birim, dolar), ofis günü hazırlık denetimi (salt okunur)
+  istatistik.ts                  çalışma alanının toplu istatistikleri, metin + JSON (salt okunur)
   ortam.ts                       betikler için .env yükleme
   demo-*.ts                      elle deneme ortamı (demo.db, sahte istemciler; docs/TEST-REHBERI.md)
 docs/                            elle deneme rehberi, örnek içe aktarma dosyası
