@@ -66,7 +66,8 @@ import { IYS_KAPALI_UYARISI } from "@/lib/mesajlasma";
 import { degiskenAnahtari, SABLON_KATEGORI_ADLARI, sablonMetni } from "@/lib/whatsapp-api";
 import type { Degisiklikler, GonderimSonucu, SohbetAyrintisi, SohbetListesi } from "@/server/servisler/gelen-kutusu";
 import { galeriOgeleri, yeniSekmeIstegi } from "@/lib/gorsel-goruntuleyici";
-import { EkDugmesi, ekGonder, EkSeridi, panoDosyalari, useEkler } from "./ekler";
+import { belgeOlarakAlanlari, duzenlenmisAlanlar, EkDugmesi, ekGonder, EkSeridi, panoDosyalari, useEkler } from "./ekler";
+import { GorselDuzenleyici } from "./gorsel-duzenleyici";
 import { GorselGoruntuleyici } from "./gorsel-goruntuleyici";
 import { HazirCevapSecici } from "./hazir-cevap-secici";
 import { NumaraliMetin } from "./yonlendirme";
@@ -1320,6 +1321,16 @@ function YazmaAlani(props: {
   const ek = useEkler((m) => bildir(m, "hata"));
   const ekVar = ek.ekler.length > 0;
   const reddedilenVar = ek.ekler.some((e) => e.onHata);
+  // Fotoğraflar önce düzenleyicide (gorsel-duzenleyici.tsx); oradan "Gönder" / "Belge olarak gönder" seçilince ekler
+  // güncellenir ve yazma alanının normal gönderimi (geri al dahil) çalışır.
+  const duzenlenecekler = ek.ekler.filter((e) => e.duzenlenecek);
+  const formRef = useRef<HTMLFormElement>(null);
+  const duzenlemedenSonraGonder = useRef(false);
+  useEffect(() => {
+    if (!duzenlemedenSonraGonder.current || ek.ekler.some((e) => e.duzenlenecek)) return;
+    duzenlemedenSonraGonder.current = false;
+    formRef.current?.requestSubmit();
+  }, [ek.ekler]);
 
   // Yanıtla seçilince yazma alanına odaklan.
   useEffect(() => {
@@ -1331,7 +1342,7 @@ function YazmaAlani(props: {
    * bir dosya gönderilemezse durulur (sıra bozulmasın), o dosyada "Tekrar dene" görünür.
    */
   const ekleriGonder = async (bekletilen?: { aciklama: string; yanitlananId: string | null }) => {
-    const bekleyen = ek.ref.current.filter((e) => !e.onHata && e.durum !== "yukleniyor");
+    const bekleyen = ek.ref.current.filter((e) => !e.onHata && !e.duzenlenecek && e.durum !== "yukleniyor");
     if (!bekleyen.length) return;
     const ilk = bekleyen[0];
     if (ilk.aciklama === undefined) {
@@ -1486,11 +1497,32 @@ ${m}` : v.metin));
   return (
     <div className="flex flex-col">
       {retUyarisi}
+      {duzenlenecekler.length > 0 && (
+        <GorselDuzenleyici
+          ekler={duzenlenecekler}
+          aciklama={metin}
+          aciklamaAzami={ACIKLAMA_AZAMI}
+          onAciklama={setMetin}
+          onGonder={(sonuclar) => {
+            for (const s_ of sonuclar) ek.guncelle(s_.kimlik, { ...duzenlenmisAlanlar(s_.dosya), onizleme: URL.createObjectURL(s_.dosya) });
+            duzenlemedenSonraGonder.current = true;
+          }}
+          onBelgeOlarak={() => {
+            for (const e of duzenlenecekler) ek.guncelle(e.kimlik, belgeOlarakAlanlari(e.dosya));
+            duzenlemedenSonraGonder.current = true;
+          }}
+          onIptal={() => {
+            for (const e of duzenlenecekler) ek.kaldir(e.kimlik);
+            requestAnimationFrame(() => yanitRef.current?.focus());
+          }}
+        />
+      )}
       <form
+        ref={formRef}
         className="flex flex-col gap-2 border-t border-cizgi p-4"
         onSubmit={async (e) => {
           e.preventDefault();
-          if (gonderiliyor) return;
+          if (gonderiliyor || ek.ref.current.some((x) => x.duzenlenecek)) return;
           if (ekVar) {
             if (reddedilenVar) return bildir("Gönderilemeyen dosyaları kaldırın.", "hata");
             if (metin.trim().length > ACIKLAMA_AZAMI) return bildir(`Açıklama en fazla ${ACIKLAMA_AZAMI} karakter olabilir.`, "hata");

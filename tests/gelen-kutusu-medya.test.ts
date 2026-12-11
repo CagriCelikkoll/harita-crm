@@ -241,6 +241,35 @@ describe("gönderim", () => {
     expect((await medyaGonder(sohbetId, "a.jpg", JPEG, { aciklama: "x".repeat(1025) })).status).toBe(400);
     expect((await medyaGonder(sohbetId, "a.jpg", JPEG, { aciklama: "x".repeat(1024) })).status).toBe(201);
   });
+
+  it("belge olarak: JPEG / PNG orijinal bayt ve adla belge (document) gider; 20 MB belge sınırı; imza yine denetlenir; sohbette belge", async () => {
+    const { ctx, sohbetId } = await sohbet("MedyaBelgeOlarak");
+    const y = await medyaGonder(sohbetId, "Baskı provası.jpg", JPEG, { belgeOlarak: "1", aciklama: "Prova" });
+    expect(y.status).toBe(201);
+    const s = (await y.json()) as Sonuc;
+    expect(mockWhatsapp.medyaYuklemeleri[0]).toMatchObject({ mime: "image/jpeg", dosyaAdi: "Baskı provası.jpg", boyut: JPEG.byteLength });
+    expect(mockWhatsapp.medyaGonderimleri[0]).toMatchObject({ tur: "document", dosyaAdi: "Baskı provası.jpg", aciklama: "Prova" });
+    // Sohbette indirme bağlantısı (görüntüleyiciye girmez); diskteki dosya gönderilenin aynısı.
+    expect(s.mesaj).toMatchObject({ tur: "document", medya: { gorunum: "belge" } });
+    expect(fs.readFileSync(medyaTamYolu(gk.medyaGetir(ctx, s.mesaj.medya!.id)!.yol!))).toEqual(Buffer.from(JPEG));
+    expect((await medyaGonder(sohbetId, "kart.png", PNG, { belgeOlarak: "1" })).status).toBe(201);
+    expect(mockWhatsapp.medyaGonderimleri[1]).toMatchObject({ tur: "document", dosyaAdi: "kart.png" });
+
+    // Uzantısı değiştirilmiş dosya belge olarak da reddedilir; görsel olarak 5 MB'ı aşan fotoğraf belge olarak geçer.
+    expect((await medyaGonder(sohbetId, "sahte.jpg", PNG, { belgeOlarak: "1" })).status).toBe(400);
+    expect((await medyaGonder(sohbetId, "sahte.jpg", EXE, { belgeOlarak: "1" })).status).toBe(400);
+    const MB = 1024 * 1024;
+    expect(gidenMedyaDogrula("buyuk.jpg", new Uint8Array(6 * MB).fill(0x20).fill(0xff, 0, 1).fill(0xd8, 1, 2).fill(0xff, 2, 3), { belgeOlarak: true })).toMatchObject({
+      tur: "document",
+      mime: "image/jpeg",
+    });
+    expect(lib.gidenMedyaOnKontrol("buyuk.jpg", 6 * MB).tamam).toBe(false);
+    expect(lib.gidenMedyaOnKontrol("cok-buyuk.jpg", 21 * MB, { belgeOlarak: true })).toMatchObject({ tamam: false, hata: expect.stringContaining("Belge en fazla 20 MB") });
+    // Seçenek görsel olmayan türleri değiştirmez; işaretsiz fotoğraf görsel olarak gider.
+    expect(lib.gidenMedyaOnKontrol("a.mp4", 100, { belgeOlarak: true })).toMatchObject({ tamam: true, tur: "video" });
+    expect((await medyaGonder(sohbetId, "c.jpg", JPEG)).status).toBe(201);
+    expect(mockWhatsapp.medyaGonderimleri.at(-1)).toMatchObject({ tur: "image" });
+  });
 });
 
 describe("Graph istemcisi gövdesi (sahte fetch)", () => {

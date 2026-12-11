@@ -66,4 +66,26 @@ belge listesinde görsel uzantısı yok. Aşama 2'de eklenecek.
 
 ## Aşama 2: Göndermeden önce düzenleme
 
-- [ ] Saf hesaplar, düzenleyici, "Belge olarak gönder", testler.
+- [x] Saf hesaplar (`src/lib/gorsel-duzenleme.ts`): kaynak ↔ görünüm dönüşümü ve canvas matrisi (90° adımlar),
+  döndürmede kırpmanın taşınması, oranlı kırpma (serbest, 1:1, 4:3, 16:9), köşe / taşıma sürüklemesi (sınır, en az
+  boyut, oran), çıktı boyutu (uzun kenar ≤ 2048), `.jpg` adı, yazı kutusu.
+- [x] Düzenleyici (`src/app/(app)/gelen-kutusu/gorsel-duzenleyici.tsx`): Kırp, Döndür, Kalem (4 renk, 2 kalınlık), Yazı
+  (renk, sürükleme), Geri al, Sıfırla; çoklu fotoğrafta küçük resim şeridi; açıklama (yazma alanınınki); Gönder,
+  Düzenlemeden gönder (yine JPEG'e çevrilir), Belge olarak gönder, İptal / Esc. Çıktı canvas → JPEG 0,85, beyaz zemin;
+  orijinal dosyaya dokunulmaz. Ortak modal (`ModalPencere`), dokunmatik için `touch-action: none` ve ≥ 44 px düğmeler.
+- [x] Yazma alanı (`gelen-kutusu.tsx`, `ekler.tsx`): fotoğraf (seçme, sürükle-bırak, yapıştırma) düzenleyiciye gider;
+  sonuç mevcut gönderim yolundan geçer (form gönderimi, geri al, sunucudaki tür / boyut / 24 saat kontrolleri). 5 MB
+  üstü fotoğraf düzenleyicide açılır, sınır çıktıya uygulanır; 40 MB üstü baştan reddedilir. Video ve belge değişmedi.
+- [x] Belge olarak gönder: istekte `belgeOlarak=1`; sunucuda JPEG / PNG belge (document) olarak kabul edilir, dosya
+  dönüştürülmez, içerik imzası yine uzantıyla eşleşmeli, belge sınırı 20 MB (`gidenMedyaOnKontrol`,
+  `gidenMedyaDogrula`). Arayüz: düzenleyicide düğme; Ataş → "Belge (fotoğraf orijinal haliyle)" seçicisi fotoğrafı da
+  kabul eder ve doğrudan belge olarak ekler. Sohbette belge olarak gönderilen fotoğraf indirme bağlantısıyla görünür.
+- [x] Testler: `tests/gorsel-duzenleme.test.ts` (yeni), `tests/gelen-kutusu-medya.test.ts` (belge olarak, 1 test).
+- [x] Proje belirteç kuralları: kırpma maskesi `shadow-[…]` yerine `outline` (köşe / gölge ölçeği testi).
+- [x] `npm run test`: 89 dosya, 1142 test geçti. Lint ve typecheck temiz.
+
+Aşama 2 tamam.
+
+Elle denenmesi gerekenler (testler DOM'suz; canvas JPEG kodlaması node'da çalışmaz): telefonda kırpma tutamaçları, kalem,
+yazı sürükleme, iPhone fotoğrafının yönü (EXIF), çıktı boyutu. Belge olarak gönderilen fotoğrafın Meta'da teslimi
+(görsel MIME'lı belge) gerçek numarada doğrulanmalı.

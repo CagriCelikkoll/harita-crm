@@ -71,9 +71,12 @@ export function gidenDosyaAdi(ad: string): string {
   return temiz.slice(0, 200 - u.length) + u;
 }
 
-/** Boyut, uzantı ve içerik denetimi. Hata metni kullanıcıya gösterilir. */
-export function gidenMedyaDogrula(ad: string, bayt: Uint8Array): { tur: GidenMedyaTuru; mime: string; dosyaAdi: string } {
-  const on = gidenMedyaOnKontrol(ad, bayt.byteLength);
+/**
+ * Boyut, uzantı ve içerik denetimi. Hata metni kullanıcıya gösterilir. belgeOlarak: JPEG / PNG belge olarak (20 MB;
+ * içerik imzası yine uzantıyla eşleşmeli), dosya dönüştürülmez.
+ */
+export function gidenMedyaDogrula(ad: string, bayt: Uint8Array, secenek: { belgeOlarak?: boolean } = {}): { tur: GidenMedyaTuru; mime: string; dosyaAdi: string } {
+  const on = gidenMedyaOnKontrol(ad, bayt.byteLength, secenek);
   if (!on.tamam) throw new GidenMedyaHatasi(on.hata);
   const ic = icerikMime(bayt, on.mime);
   if (ic.sorun) throw new GidenMedyaHatasi(ic.sorun);

@@ -4,16 +4,21 @@
 // Tür ve boyut yüklemeden önce denetlenir (lib/gelen-kutusu gidenMedyaOnKontrol; sunucu içerikten ayrıca doğrular).
 // Gönderim: her dosya ayrı mesaj, sırayla (/api/sohbetler/[id]/medya); yükleme ilerlemesi XHR ile; hata olan dosyada
 // "Tekrar dene" (aynı istemci kimliğiyle: sunucu ikinci kez göndermez).
+// Fotoğraf (JPEG / PNG; seçme, sürükle-bırak, yapıştırma) önce düzenleyiciye gider (gorsel-duzenleyici.tsx): orada JPEG'e
+// çevrilir (EXIF silinir) ya da "Belge olarak gönder" ile orijinali belge olarak gider. Ataş → Belge ile seçilen fotoğraf
+// doğrudan belge olarak eklenir (dönüştürülmez; belge kuralları, 20 MB).
 import { useEffect, useRef, useState } from "react";
 import { Dugme, MENU_OGESI_SINIFI, YAZMA_ARAC_SINIFI, YazmaAracEtiketi } from "@/components/arayuz/dugme";
 import { Simge } from "@/components/arayuz/simge";
 import { boyutYaz } from "@/lib/bicim";
 import { useDisariTiklama } from "@/lib/disari-tiklama";
 import {
-  BELGE_ACCEPT,
+  BELGE_MENUSU_ACCEPT,
+  DUZENLEME_GIRDI_AZAMI,
   EK_AZAMI,
   GORSEL_VIDEO_ACCEPT,
   gidenMedyaOnKontrol,
+  uzantiTuru,
   type GidenMedyaTuru,
 } from "@/lib/gelen-kutusu";
 import type { GonderimSonucu } from "@/server/servisler/gelen-kutusu";
@@ -32,24 +37,46 @@ export type Ek = {
   /** Gönderim başlayınca sabitlenir: ilk dosyanın açıklaması ve yanıtlanan mesajı (yeniden denemede aynı kalır). */
   aciklama?: string;
   yanitlananId?: string | null;
+  /** Fotoğraf düzenleyicide bekliyor (henüz JPEG'e çevrilmedi): gönderilmez. */
+  duzenlenecek?: boolean;
+  /** Fotoğraf belge olarak, orijinal haliyle gider (sunucu: belgeOlarak). */
+  belgeOlarak?: boolean;
 };
 
 const yeniKimlik = () => crypto.randomUUID().replace(/-/g, "");
 
-export function ekOlustur(dosya: File): Ek {
+const fotografMi = (dosya: File) => uzantiTuru(dosya.name || "dosya")?.tur === "image";
+
+/**
+ * Yeni ek. Fotoğraf: belge seçeneğiyle belge olarak (orijinal), değilse düzenleyiciye (5 MB sınırı çıktıya uygulanır;
+ * yalnızca DUZENLEME_GIRDI_AZAMI'nın üstü baştan reddedilir). Diğerleri: tür ve boyut hemen denetlenir.
+ */
+export function ekOlustur(dosya: File, secenek: { belge?: boolean } = {}): Ek {
+  const ortak = { kimlik: yeniKimlik(), istemciKimligi: yeniKimlik(), dosya, durum: "hazir" as const, ilerleme: 0, hata: null };
+  if (fotografMi(dosya)) {
+    if (secenek.belge) return { ...ortak, ...belgeOlarakAlanlari(dosya), onizleme: URL.createObjectURL(dosya) };
+    const bos = dosya.size <= 0 ? "Dosya boş." : null;
+    const buyuk =
+      dosya.size > DUZENLEME_GIRDI_AZAMI
+        ? `Fotoğraf düzenlemek için çok büyük (en fazla ${DUZENLEME_GIRDI_AZAMI / 1024 / 1024} MB). Belge olarak gönderebilirsiniz.`
+        : null;
+    return { ...ortak, tur: "image", onizleme: URL.createObjectURL(dosya), onHata: bos ?? buyuk, duzenlenecek: !bos && !buyuk };
+  }
   const k = gidenMedyaOnKontrol(dosya.name || "dosya", dosya.size);
   const tur = k.tamam ? k.tur : null;
-  return {
-    kimlik: yeniKimlik(),
-    istemciKimligi: yeniKimlik(),
-    dosya,
-    tur,
-    onizleme: tur === "image" || tur === "video" ? URL.createObjectURL(dosya) : null,
-    onHata: k.tamam ? null : k.hata,
-    durum: "hazir",
-    ilerleme: 0,
-    hata: null,
-  };
+  return { ...ortak, tur, onizleme: tur === "video" ? URL.createObjectURL(dosya) : null, onHata: k.tamam ? null : k.hata };
+}
+
+/** Fotoğrafı belge olarak gönderilecek hale getiren alanlar: orijinal dosya, belge sınırı (20 MB). */
+export function belgeOlarakAlanlari(dosya: File): Pick<Ek, "tur" | "onHata" | "belgeOlarak" | "duzenlenecek"> {
+  const k = gidenMedyaOnKontrol(dosya.name || "dosya", dosya.size, { belgeOlarak: true });
+  return { tur: k.tamam ? k.tur : null, onHata: k.tamam ? null : k.hata, belgeOlarak: true, duzenlenecek: false };
+}
+
+/** Düzenleyiciden çıkan JPEG: görsel kuralları (5 MB) çıktıya uygulanır. */
+export function duzenlenmisAlanlar(dosya: File): Pick<Ek, "dosya" | "tur" | "onHata" | "duzenlenecek" | "belgeOlarak"> {
+  const k = gidenMedyaOnKontrol(dosya.name, dosya.size);
+  return { dosya, tur: k.tamam ? k.tur : "image", onHata: k.tamam ? null : k.hata, duzenlenecek: false, belgeOlarak: false };
 }
 
 const ISTANBUL_ZAMANI = new Intl.DateTimeFormat("sv-SE", {
@@ -82,6 +109,7 @@ export function ekGonder(sohbetId: string, ek: Ek, ilerleme: (oran: number) => v
     form.set("istemciKimligi", ek.istemciKimligi);
     if (ek.aciklama) form.set("aciklama", ek.aciklama);
     if (ek.yanitlananId) form.set("yanitlananId", ek.yanitlananId);
+    if (ek.belgeOlarak) form.set("belgeOlarak", "1");
     const x = new XMLHttpRequest();
     x.open("POST", `/api/sohbetler/${sohbetId}/medya`);
     x.responseType = "json";
@@ -107,12 +135,12 @@ export function useEkler(uyari: (metin: string) => void) {
   }, [ekler]);
   useEffect(() => () => ref.current.forEach((e) => e.onizleme && URL.revokeObjectURL(e.onizleme)), []);
 
-  const ekle = (dosyalar: File[]) => {
+  const ekle = (dosyalar: File[], secenek: { belge?: boolean } = {}) => {
     if (!dosyalar.length) return;
     const yer = EK_AZAMI - ref.current.length;
     if (yer <= 0) return uyari(`En fazla ${EK_AZAMI} dosya eklenebilir.`);
     if (dosyalar.length > yer) uyari(`En fazla ${EK_AZAMI} dosya eklenebilir; ilk ${yer} dosya eklendi.`);
-    setEkler((o) => [...o, ...dosyalar.slice(0, yer).map(ekOlustur)]);
+    setEkler((o) => [...o, ...dosyalar.slice(0, yer).map((d) => ekOlustur(d, secenek))]);
   };
   const kaldir = (kimlik: string) =>
     setEkler((o) => {
@@ -120,12 +148,20 @@ export function useEkler(uyari: (metin: string) => void) {
       if (e?.onizleme) URL.revokeObjectURL(e.onizleme);
       return o.filter((x) => x.kimlik !== kimlik);
     });
-  const guncelle = (kimlik: string, d: Partial<Ek>) => setEkler((o) => o.map((x) => (x.kimlik === kimlik ? { ...x, ...d } : x)));
+  const guncelle = (kimlik: string, d: Partial<Ek>) =>
+    setEkler((o) =>
+      o.map((x) => {
+        if (x.kimlik !== kimlik) return x;
+        // Önizleme değişiyorsa (düzenlenmiş dosya) eskisi bırakılır.
+        if (d.onizleme !== undefined && x.onizleme && x.onizleme !== d.onizleme) URL.revokeObjectURL(x.onizleme);
+        return { ...x, ...d };
+      }),
+    );
   return { ekler, ref, ekle, kaldir, guncelle };
 }
 
 /** Ataş düğmesi: Fotoğraf/Video (telefonda kamera / galeri) ve Belge; çoklu seçim. Dışarı tıklayınca / Esc ile kapanır. */
-export function EkDugmesi(props: { disabled?: boolean; onDosyalar: (d: File[]) => void }) {
+export function EkDugmesi(props: { disabled?: boolean; onDosyalar: (d: File[], secenek?: { belge?: boolean }) => void }) {
   const [acik, setAcik] = useState(false);
   const gorsel = useRef<HTMLInputElement>(null);
   const belge = useRef<HTMLInputElement>(null);
@@ -135,8 +171,8 @@ export function EkDugmesi(props: { disabled?: boolean; onDosyalar: (d: File[]) =
     setAcik(false);
     if (neden === "esc") dugme.current?.focus();
   });
-  const sec = (e: React.ChangeEvent<HTMLInputElement>) => {
-    props.onDosyalar([...(e.target.files ?? [])]);
+  const sec = (e: React.ChangeEvent<HTMLInputElement>, belge = false) => {
+    props.onDosyalar([...(e.target.files ?? [])], { belge });
     e.target.value = "";
     setAcik(false);
   };
@@ -161,12 +197,12 @@ export function EkDugmesi(props: { disabled?: boolean; onDosyalar: (d: File[]) =
             Fotoğraf / Video
           </Dugme>
           <Dugme tur="metin" role="menuitem" className={MENU_OGESI_SINIFI} onClick={() => belge.current?.click()}>
-            Belge
+            Belge (fotoğraf orijinal haliyle)
           </Dugme>
         </div>
       )}
       <input ref={gorsel} type="file" multiple accept={GORSEL_VIDEO_ACCEPT} className="hidden" onChange={sec} aria-label="Fotoğraf ya da video seç" />
-      <input ref={belge} type="file" multiple accept={BELGE_ACCEPT} className="hidden" onChange={sec} aria-label="Belge seç" />
+      <input ref={belge} type="file" multiple accept={BELGE_MENUSU_ACCEPT} className="hidden" onChange={(e) => sec(e, true)} aria-label="Belge seç" />
     </div>
   );
 }
@@ -181,7 +217,7 @@ export function EkSeridi(props: { ekler: Ek[]; gonderiliyor: boolean; onKaldir: 
           key={e.kimlik}
           className={`relative flex w-36 shrink-0 flex-col gap-1 rounded-lg border p-1.5 text-xs ${e.onHata || e.durum === "hata" ? "border-tehlike-kenar bg-tehlike-acik" : "border-kenar bg-white"}`}
         >
-          {e.tur === "image" && e.onizleme ? (
+          {(e.tur === "image" || e.belgeOlarak) && e.onizleme ? (
             // eslint-disable-next-line @next/next/no-img-element -- yerel önizleme (blob: adresi)
             <img src={e.onizleme} alt="" className="h-20 w-full rounded-md object-cover" />
           ) : e.tur === "video" && e.onizleme ? (
@@ -194,7 +230,10 @@ export function EkSeridi(props: { ekler: Ek[]; gonderiliyor: boolean; onKaldir: 
           <span className="truncate font-medium" title={e.dosya.name}>
             {e.dosya.name || "dosya"}
           </span>
-          <span className="text-soluk">{boyutYaz(e.dosya.size)}</span>
+          <span className="text-soluk">
+            {boyutYaz(e.dosya.size)}
+            {e.belgeOlarak && " · belge olarak"}
+          </span>
           {e.durum === "yukleniyor" && (
             <span className="h-1.5 overflow-hidden rounded-md bg-segment" role="progressbar" aria-valuenow={Math.round(e.ilerleme * 100)} aria-valuemin={0} aria-valuemax={100} aria-label="Yükleniyor">
               <span className="block h-full bg-ana transition-[width]" style={{ width: `${Math.round(e.ilerleme * 100)}%` }} />

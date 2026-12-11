@@ -30,6 +30,7 @@ export async function POST(istek: Request, { params }: RouteContext<"/api/sohbet
     istemciKimligi: metinAlani(form, "istemciKimligi"),
     aciklama: metinAlani(form, "aciklama"),
     yanitlananId: metinAlani(form, "yanitlananId") || undefined,
+    belgeOlarak: metinAlani(form, "belgeOlarak") === "1" || undefined,
   });
   if (!alanlar.success) return gecersiz(alanlar.error.issues[0]?.message ?? "Geçersiz istek.");
   try {

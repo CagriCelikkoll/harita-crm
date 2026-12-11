@@ -151,7 +151,8 @@ export function mesajDto(m: SohbetMesajiSatiri): SohbetMesajiDto {
     tur: m.tur,
     metin: m.metin,
     icerikSilindi: m.icerikSilindi,
-    medya: m.medya ? medyaDto(m.medya) : null,
+    // Belge olarak gönderilen fotoğraf sohbette de belge (indirme bağlantısı) görünür; görüntüleyiciye girmez.
+    medya: m.medya ? { ...medyaDto(m.medya), ...(m.tur === "document" ? { gorunum: "belge" as const } : {}) } : null,
     gonderen: m.gonderenAd,
     kampanyaId: m.kampanyaId,
     sablonGorseli: m.tur === "template" && m.kampanyaGorselId ? `/api/medya/${m.kampanyaGorselId}` : null,
@@ -474,6 +475,8 @@ export const MedyaGirdisi = z
       .nullish(),
     yanitlananId,
     istemciKimligi,
+    /** JPEG / PNG'yi belge olarak (dönüştürülmeden, 20 MB) gönder. */
+    belgeOlarak: z.boolean().optional(),
   })
   .strict();
 export type MedyaGirdisi = z.infer<typeof MedyaGirdisi>;
@@ -812,7 +815,7 @@ export async function sohbetMedyasiGonder(
   return istemciKimligiyle(ctx, sohbetId, g.istemciKimligi, async (sohbet) => {
     let d: ReturnType<typeof gidenMedyaDogrula>;
     try {
-      d = gidenMedyaDogrula(g.dosyaAdi, g.bayt);
+      d = gidenMedyaDogrula(g.dosyaAdi, g.bayt, { belgeOlarak: g.belgeOlarak });
     } catch (h) {
       if (h instanceof GidenMedyaHatasi) throw new GelenKutusuHatasi(h.message, 400);
       throw h;

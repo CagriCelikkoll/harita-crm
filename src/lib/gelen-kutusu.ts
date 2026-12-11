@@ -136,6 +136,13 @@ export const ACIKLAMA_AZAMI = 1024;
 /** Dosya seçicilerin accept değerleri: telefonda görsel/video seçicisi kamera ve galeriyi önerir. */
 export const GORSEL_VIDEO_ACCEPT = "image/jpeg,image/png,video/mp4,video/3gpp,.jpg,.jpeg,.png,.mp4,.3gp";
 export const BELGE_ACCEPT = ".pdf,.doc,.docx,.xls,.xlsx,.ppt,.pptx,.txt";
+/** Ataş → Belge: belgeler ve "belge olarak" (orijinal, dönüştürülmeden) gönderilecek fotoğraflar. */
+export const BELGE_MENUSU_ACCEPT = `${BELGE_ACCEPT},.jpg,.jpeg,.png`;
+/**
+ * Düzenleyiciye alınacak fotoğrafın en büyük boyutu (tarayıcıda açılır; çıktı JPEG'e çevrilip 5 MB sınırına yeniden
+ * bakılır). Daha büyüğü belge olarak gönderilebilir (20 MB).
+ */
+export const DUZENLEME_GIRDI_AZAMI = 40 * MB_;
 
 export const dosyaUzantisi = (ad: string) => (/\.([A-Za-z0-9]{1,5})$/.exec(ad.trim())?.[1] ?? "").toLowerCase();
 
@@ -152,9 +159,18 @@ export function uzantiTuru(ad: string): { tur: GidenMedyaTuru; mime: string } | 
 export const DESTEKLENMEYEN_DOSYA_METNI =
   "Bu dosya türü gönderilemez. Görsel: JPEG, PNG · Video: MP4, 3GP · Belge: PDF, DOC/DOCX, XLS/XLSX, PPT/PPTX, TXT.";
 
-/** Yüklemeden önce (tarayıcıda; sunucu da aynısını uygular): uzantı ve boyut. Hata metni kullanıcıya gösterilir. */
-export function gidenMedyaOnKontrol(ad: string, boyut: number): { tamam: true; tur: GidenMedyaTuru; mime: string } | { tamam: false; hata: string } {
-  const t = uzantiTuru(ad);
+/**
+ * Yüklemeden önce (tarayıcıda; sunucu da aynısını uygular): uzantı ve boyut. Hata metni kullanıcıya gösterilir.
+ * belgeOlarak: JPEG / PNG belge (document) olarak gider; belge sınırı (20 MB) uygulanır, MIME görselinkidir (içerik
+ * imzası sunucuda yine denetlenir). Diğer türlerde etkisizdir.
+ */
+export function gidenMedyaOnKontrol(
+  ad: string,
+  boyut: number,
+  secenek: { belgeOlarak?: boolean } = {},
+): { tamam: true; tur: GidenMedyaTuru; mime: string } | { tamam: false; hata: string } {
+  const u = uzantiTuru(ad);
+  const t = u && secenek.belgeOlarak && u.tur === "image" ? { tur: "document" as const, mime: u.mime } : u;
   if (!t) return { tamam: false, hata: DESTEKLENMEYEN_DOSYA_METNI };
   if (boyut <= 0) return { tamam: false, hata: "Dosya boş." };
   const k = GIDEN_MEDYA_KURALLARI[t.tur];
