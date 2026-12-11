@@ -1124,6 +1124,17 @@ const gelenKutusuTestleri: Record<keyof typeof gelenKutusu, () => void> = {
     // A yönetici olsa da B'nin sohbeti bulunamaz; hiçbir satır silinmez (bDegismedi).
     expect(gelenKutusu.sohbetSil(A, bSohbet.id, { ad: "x", numara: "y" })).toBeNull();
   },
+  sohbetGeriYukle: () => {
+    expect(gelenKutusu.sohbetGeriYukle(A, bSohbet.id)).toBe(false);
+    expect(gelenKutusu.sohbetGetir(B, bSohbet.id)?.id).toBe(bSohbet.id);
+  },
+  sohbetCopListesi: () => {
+    expect(gelenKutusu.sohbetCopListesi(A).map((s) => s.id)).not.toContain(bSohbet.id);
+  },
+  suresiDolanSohbetleriSil: () => {
+    expect(gelenKutusu.suresiDolanSohbetleriSil(new Date(0))).toEqual({ adet: 0, dosyalar: [] });
+    expect(gelenKutusu.sohbetGetir(B, bSohbet.id)?.id).toBe(bSohbet.id);
+  },
   gonderimGeriAlGetir: () => {
     expect(gelenKutusu.gonderimGeriAlGetir(B)).toBe(true);
   },

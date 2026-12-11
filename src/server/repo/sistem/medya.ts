@@ -35,10 +35,19 @@ function indirilecekSorgu() {
     .innerJoin(sohbetler, and(eq(sohbetler.tenantId, sohbetMesajlari.tenantId), eq(sohbetler.id, sohbetMesajlari.sohbetId)));
 }
 
-/** Sırası gelen "bekliyor" medyalar (eskiden yeniye), mesajın türü, tarihi ve sohbetin numarasıyla. */
+/**
+ * Sırası gelen "bekliyor" medyalar (eskiden yeniye), mesajın türü, tarihi ve sohbetin numarasıyla. Çöp kutusundaki
+ * sohbetin medyası indirilmez (geri yüklenirse sırası yine gelir).
+ */
 export function indirilecekMedyalar(simdi: Date, adet: number): IndirilecekMedya[] {
   return indirilecekSorgu()
-    .where(and(eq(sohbetMedyalari.durum, "bekliyor"), or(isNull(sohbetMedyalari.sonrakiDeneme), lte(sohbetMedyalari.sonrakiDeneme, simdi))))
+    .where(
+      and(
+        eq(sohbetMedyalari.durum, "bekliyor"),
+        or(isNull(sohbetMedyalari.sonrakiDeneme), lte(sohbetMedyalari.sonrakiDeneme, simdi)),
+        isNull(sohbetler.silindiTarihi),
+      ),
+    )
     .orderBy(asc(sohbetMedyalari.olusturmaTarihi))
     .limit(adet)
     .all()
@@ -63,7 +72,10 @@ export function sonrakiMedyaDenemesi(simdi: Date): Date | null {
       t: sql<number | null>`min(case when ${sohbetMedyalari.sonrakiDeneme} is null or ${sohbetMedyalari.sonrakiDeneme} <= ${simdiMs} then ${simdiMs} else ${sohbetMedyalari.sonrakiDeneme} end)`,
     })
     .from(sohbetMedyalari)
-    .where(eq(sohbetMedyalari.durum, "bekliyor"))
+    .innerJoin(sohbetMesajlari, and(eq(sohbetMesajlari.tenantId, sohbetMedyalari.tenantId), eq(sohbetMesajlari.id, sohbetMedyalari.mesajId)))
+    .innerJoin(sohbetler, and(eq(sohbetler.tenantId, sohbetMesajlari.tenantId), eq(sohbetler.id, sohbetMesajlari.sohbetId)))
+    // Çöpteki sohbetin bekleyen medyası sayılmaz: işçi indiremeyeceği satır için sürekli uyanmasın.
+    .where(and(eq(sohbetMedyalari.durum, "bekliyor"), isNull(sohbetler.silindiTarihi)))
     .get();
   return r?.t == null ? null : new Date(Number(r.t));
 }

@@ -9,10 +9,11 @@ import { Dugme } from "@/components/arayuz/dugme";
 import { apiIstek } from "@/lib/api-istemci";
 import { sayiYaz } from "@/lib/bicim";
 import type { CopKaydi } from "@/server/repo/cop-kutusu";
+import type { CopSohbeti } from "@/server/repo/gelen-kutusu";
 
 type Etki = { kayit: number; kampanyali: number; sohbetli: number; retli: number };
 
-export function CopKutusuEkrani(props: { toplam: number; sayfa: number; sayfaSayisi: number; kayitlar: CopKaydi[] }) {
+export function CopKutusuEkrani(props: { toplam: number; sayfa: number; sayfaSayisi: number; kayitlar: CopKaydi[]; sohbetler: CopSohbeti[] }) {
   const router = useRouter();
   const [secili, setSecili] = useState<Set<string>>(new Set());
   const [etki, setEtki] = useState<Etki | null>(null);
@@ -22,7 +23,17 @@ export function CopKutusuEkrani(props: { toplam: number; sayfa: number; sayfaSay
   const [hata, setHata] = useState<string | null>(null);
   const idler = [...secili];
 
-  if (!props.toplam) return <p className="text-sm text-soluk">Çöp kutusu boş.</p>;
+  async function sohbetGeri(id: string) {
+    setMesgul(true);
+    setHata(null);
+    const y = await apiIstek(`/api/sohbetler/${id}/geri-yukle`, { method: "POST" });
+    setMesgul(false);
+    if (!y.ok) return setHata(y.hata);
+    setBilgi("Sohbet geri yüklendi.");
+    router.refresh();
+  }
+
+  if (!props.toplam && !props.sohbetler.length) return <p className="text-sm text-soluk">Çöp kutusu boş.</p>;
 
   async function geriYukle() {
     setMesgul(true);
@@ -122,6 +133,37 @@ export function CopKutusuEkrani(props: { toplam: number; sayfa: number; sayfaSay
           ))}
         </tbody>
       </table>
+      {props.sohbetler.length > 0 && (
+        <section className="space-y-2">
+          <h2 className="text-sm font-semibold">Sohbetler</h2>
+          <table className="kart w-full text-left text-sm">
+            <thead className="text-soluk">
+              <tr>
+                <th className="py-1 pr-3 font-normal">Kişi</th>
+                <th className="py-1 pr-3 font-normal">Telefon</th>
+                <th className="py-1 pr-3 font-normal">Silinme</th>
+                <th className="py-1 pr-3 font-normal">Kalıcı silinmeye</th>
+                <th className="py-1 font-normal" />
+              </tr>
+            </thead>
+            <tbody>
+              {props.sohbetler.map((s) => (
+                <tr key={s.id} className="border-t border-cizgi">
+                  <td className="py-1 pr-3">{s.ad}</td>
+                  <td className="py-1 pr-3">{s.telefon ?? "—"}</td>
+                  <td className="py-1 pr-3">{new Date(s.silindiTarihi).toLocaleDateString("tr-TR")}</td>
+                  <td className="py-1 pr-3">{s.kalanGun} gün</td>
+                  <td className="py-1">
+                    <button type="button" className="dugme-metin" disabled={mesgul} onClick={() => void sohbetGeri(s.id)}>
+                      Geri yükle
+                    </button>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </section>
+      )}
       {props.sayfaSayisi > 1 && (
         <nav className="flex gap-3 text-sm" aria-label="Sayfalar">
           {props.sayfa > 1 && <Link href={`?sayfa=${props.sayfa - 1}`}>Önceki</Link>}

@@ -2,7 +2,7 @@
 // Birleştirme: seçilen alanlar ana kayda, etiket ve not birleşir, olay / sohbet / kampanya geçmişi taşınır,
 // diğer kayıtlar çöp kutusuna (silindi_tarihi) gider. İzin: herhangi birinde RET varsa ana kayıt RET; engel listesi kalır;
 // RET yoksa ve bir kayıtta kanıtlı "var" varsa o kaynak ve tarih ana kayda yazılır.
-import { and, eq, inArray, isNull } from "drizzle-orm";
+import { and, asc, eq, inArray, isNull } from "drizzle-orm";
 import { DENETIM_MUKERRER_BIRLESTIRME } from "@/lib/denetim";
 import { doluAlanSayisi, etiketBirlestir, notBirlestir } from "@/lib/kayit-birlestirme";
 import { mukerrerGrupla } from "@/lib/mukerrer";
@@ -153,17 +153,31 @@ function denetim(tx: Tx, ctx: TenantContext, simdi: Date, aciklama: string) {
     .run();
 }
 
+/**
+ * Birleştirilen kaydın sohbetlerini ana kayda taşır. Çöpteki sohbet çöpte kalarak (silindi_tarihi korunur) ana kayda
+ * bağlanır: kısmi benzersizlik index'i (sohbetler_kisi_numara_uq, yalnızca silindi_tarihi boş satırlar) çöptekini
+ * kapsamaz, çakışma olmaz. Açık sohbet yalnızca ana kaydın aynı numaradaki AÇIK sohbetiyle birleşir (index gereği en
+ * fazla bir tane); çöpteki sohbete hiç taşınmaz, çöpteki mesajlar da açık sohbete karışmaz.
+ */
 function sohbetTasi(tx: Tx, ctx: TenantContext, ana: string, diger: string) {
   const liste = tx
     .select()
     .from(sohbetler)
     .where(and(eq(sohbetler.tenantId, ctx.tenantId), eq(sohbetler.leadId, diger)))
+    .orderBy(asc(sohbetler.olusturmaTarihi), asc(sohbetler.id))
     .all();
   for (const s of liste) {
+    if (s.silindiTarihi) {
+      tx.update(sohbetler).set({ leadId: ana }).where(and(eq(sohbetler.tenantId, ctx.tenantId), eq(sohbetler.id, s.id))).run();
+      continue;
+    }
     const cakisan = tx
       .select({ id: sohbetler.id })
       .from(sohbetler)
-      .where(and(eq(sohbetler.tenantId, ctx.tenantId), eq(sohbetler.leadId, ana), eq(sohbetler.baglantiId, s.baglantiId)))
+      .where(
+        and(eq(sohbetler.tenantId, ctx.tenantId), eq(sohbetler.leadId, ana), eq(sohbetler.baglantiId, s.baglantiId), isNull(sohbetler.silindiTarihi)),
+      )
+      .orderBy(asc(sohbetler.olusturmaTarihi), asc(sohbetler.id))
       .get();
     if (!cakisan) {
       tx.update(sohbetler).set({ leadId: ana }).where(and(eq(sohbetler.tenantId, ctx.tenantId), eq(sohbetler.id, s.id))).run();

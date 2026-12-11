@@ -37,7 +37,7 @@ import { eskiYedekleriSil } from "../yedek-saklama";
 import { placesTelefonuGetir } from "./telefon";
 import { bildirimleriGonder, type BildirimTurSonucu } from "./bildirim";
 import { medyalariIndir, type MedyaTurSonucu } from "./medya";
-import { medyaBakimi } from "./medya-dosyalari";
+import { medyaBakimi, medyaDosyalariniSil } from "./medya-dosyalari";
 import { whatsappMesajIsle } from "./whatsapp-gonderici";
 
 export type IsciSecenekleri = {
@@ -372,10 +372,12 @@ export function gunlukBakim(
   medya: ReturnType<typeof medyaBakimi> | null;
 } {
   if (sonCalismaMs !== null && simdi.getTime() - sonCalismaMs < GUNLUK_BAKIM_MS) return { sonCalismaMs, silinenYedek: 0, temizlik: null, medya: null };
+  const temizlik = temizlikYap(simdi);
+  medyaDosyalariniSil(temizlik.sohbetDosyalari);
   return {
     sonCalismaMs: simdi.getTime(),
     silinenYedek: eskiYedekleriSil(dosyaYolu, simdi).length,
-    temizlik: temizlikYap(simdi),
+    temizlik,
     medya: medyaBakimi(simdi),
   };
 }

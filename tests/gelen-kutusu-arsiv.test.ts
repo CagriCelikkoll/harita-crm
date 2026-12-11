@@ -27,12 +27,15 @@ const { isciTuru } = await import("@/server/servisler/isci");
 const { KampanyaGirdisi, kampanyaBaslat } = await import("@/server/servisler/kampanya");
 const servis = await import("@/server/servisler/gelen-kutusu");
 const wa = await import("@/server/servisler/whatsapp-api");
-const { medyaTamYolu } = await import("@/server/servisler/medya-dosyalari");
+const { medyaDosyalariniSil, medyaTamYolu } = await import("@/server/servisler/medya-dosyalari");
 const { mockWhatsapp, mockWhatsappSifirla } = await import("@/server/whatsapp-api/mock");
 const webhook = await import("@/app/api/whatsapp/webhook/[kimlik]/route");
 const listeRotasi = await import("@/app/api/sohbetler/route");
 const sohbetRotasi = await import("@/app/api/sohbetler/[id]/route");
+const geriYukleRotasi = await import("@/app/api/sohbetler/[id]/geri-yukle/route");
 const kapatRotasi = await import("@/app/api/sohbetler/kapat/route");
+const medyaRotasi = await import("@/app/api/medya/[id]/route");
+const medyaKuyrugu = await import("@/server/repo/sistem/medya");
 const mesajRotasi = await import("@/app/api/sohbetler/[id]/mesaj/route");
 const lib = await import("@/lib/gelen-kutusu");
 const { gecikmeliGonderici } = await import("@/lib/geri-al");
@@ -408,49 +411,47 @@ describe("sohbet silme", () => {
     gk.notEkle(a.ctx, id, "Pazartesi aranacak");
     return { ...a, k, id, yol, kampanya };
   }
-  const sil = (id: string, onay: string) => sohbetRotasi.DELETE(istek("DELETE", { onay }), p(id));
+  const sil = (id: string) => sohbetRotasi.DELETE(istek("DELETE", { onay: true }), p(id));
   const kuyruk = (kampanyaId: string) =>
     db.$client.prepare("select id, durum, teslim_durumu from message_queue where kampanya_id = ? order by id").all(kampanyaId);
 
-  it("yalnızca yönetici; onay için sohbetin adı yazılmalı; başka çalışma alanının sohbeti 404", async () => {
+  it("yalnızca yönetici; onay bayrağı gerekir; başka çalışma alanının sohbeti 404", async () => {
     const s = await kurulum("SilYetki");
     const uye = kullaniciOlustur("SilUye");
     oturum.ctx = _baglamDamgala({ tenantId: s.ctx.tenantId, userId: uye.id, rol: "uye" });
-    const y = await sil(s.id, "Kişi 0001");
+    const y = await sil(s.id);
     expect(y.status).toBe(403);
     expect(() => gk.sohbetSil(oturum.ctx!, s.id, { ad: "x", numara: "y" })).toThrow(YetkiHatasi);
 
     oturum.ctx = s.ctx;
-    const yanlis = await sil(s.id, "Kişi 0002");
-    expect(yanlis.status).toBe(400);
-    expect((await yanlis.json()).hata).toContain("Kişi 0001");
-    expect((await sil(s.id, "")).status).toBe(400);
+    expect((await sohbetRotasi.DELETE(istek("DELETE", {}), p(s.id))).status).toBe(400);
 
     const baska = await alan("SilBaska");
     oturum.ctx = baska.ctx;
-    expect((await sil(s.id, "Kişi 0001")).status).toBe(404);
+    expect((await sil(s.id)).status).toBe(404);
     expect(gk.sohbetGetir(s.ctx, s.id)).not.toBeNull();
     expect(gk.sohbetMesajlariGetir(s.ctx, s.id)).toHaveLength(3);
     expect(fs.existsSync(medyaTamYolu(s.yol))).toBe(true);
   });
 
-  it("mesajlar, medya dosyası ve notlar silinir; kayıt, izin ve kampanya istatistikleri kalır; denetim kaydı ve kayıt olayı yazılır", async () => {
+  it("çöpe alınır; mesaj, dosya ve not 30 gün durur; kayıt, izin ve kampanya kalır", async () => {
     const s = await kurulum("SilKapsam");
     const kuyrukOnce = kuyruk(s.kampanya.id);
     expect(kuyrukOnce).toHaveLength(1);
     const kampanyaOnce = db.$client.prepare("select * from kampanyalar where id = ?").get(s.kampanya.id);
 
-    const y = await sil(s.id, "  kişi 0001 ");
+    const y = await sil(s.id);
     expect(y.status).toBe(200);
     expect(await y.json()).toEqual({ silindi: { mesaj: 3, medya: 1, not: 1 } });
 
     expect(gk.sohbetGetir(s.ctx, s.id)).toBeNull();
     const say = (tablo: string) => (db.$client.prepare(`select count(*) n from ${tablo} where tenant_id = ?`).get(s.ctx.tenantId) as { n: number }).n;
-    expect(say("sohbet_mesajlari")).toBe(0);
-    expect(say("sohbet_medyalari")).toBe(0);
-    expect(say("sohbet_notlari")).toBe(0);
+    expect(say("sohbet_mesajlari")).toBe(3);
+    expect(say("sohbet_medyalari")).toBe(1);
+    expect(say("sohbet_notlari")).toBe(1);
     expect(say("bildirim_kuyrugu")).toBe(0);
-    expect(fs.existsSync(medyaTamYolu(s.yol))).toBe(false);
+    expect(fs.existsSync(medyaTamYolu(s.yol))).toBe(true);
+    expect(gk.sohbetCopListesi(s.ctx).map((c) => c.id)).toContain(s.id);
 
     // Kayıt, WhatsApp izni ve kampanya istatistikleri korunur.
     expect(kayitGetir(s.ctx, s.k.id)).not.toBeNull();
@@ -461,14 +462,127 @@ describe("sohbet silme", () => {
     const [d] = denetimKayitlariListele(s.ctx, { olay: DENETIM_SOHBET_SILME });
     expect(d).toMatchObject({ kullaniciId: s.ctx.userId, deger: s.id });
     expect(d.aciklama).toContain('"Kişi 0001"');
+    expect(d.aciklama).toContain("çöp kutusuna alındı");
     expect(d.aciklama).toContain("3 mesaj, 1 dosya, 1 iç not");
-    expect(olaylariListele(s.ctx, s.k.id).some((o) => o.aciklama?.includes("Harita CRM'den silindi") && o.aciklama.includes("telefonundaki mesajlar silinmedi"))).toBe(true);
+    expect(olaylariListele(s.ctx, s.k.id).some((o) => o.aciklama?.includes("çöp kutusuna alındı") && o.aciklama.includes("telefonundaki mesajlar silinmedi"))).toBe(true);
 
-    // Müşteri yeniden yazınca yeni (boş geçmişli) sohbet açılır.
+    // Müşteri yeniden yazınca yeni sohbet açılır; eski mesajlar çöpte kalır.
     await yaz(s.n, "905325500001", "Merhaba yine");
     const yeni = gk.sohbetBul(s.ctx, s.n.id, s.k.id)!;
     expect(yeni.id).not.toBe(s.id);
     expect(gk.sohbetMesajlariGetir(s.ctx, yeni.id).map((m) => m.metin)).toEqual(["Merhaba yine"]);
+    expect(gk.sohbetMesajlariGetir(s.ctx, s.id).map((m) => m.metin)).toContain("İlgileniyorum");
+    expect(gk.sohbetCopListesi(s.ctx).map((c) => c.id)).toEqual([s.id]);
+  });
+
+  it("10 gün içinde geri yüklenir; açık sohbet varken eski sohbet çöpte kalır; 30 gün sonra kalıcı silinir", async () => {
+    const s = await kurulum("SilGeri");
+    expect((await sil(s.id)).status).toBe(200);
+    const geri = await geriYukleRotasi.POST(istek("POST", {}), p(s.id));
+    expect(geri.status).toBe(200);
+    expect(gk.sohbetGetir(s.ctx, s.id)?.id).toBe(s.id);
+    expect(gk.sohbetCopListesi(s.ctx)).toEqual([]);
+
+    expect((await sil(s.id)).status).toBe(200);
+    await yaz(s.n, "905325500001", "Yeni yazışma");
+    const acik = gk.sohbetBul(s.ctx, s.n.id, s.k.id)!;
+    expect(acik.id).not.toBe(s.id);
+    const cakisma = await geriYukleRotasi.POST(istek("POST", {}), p(s.id));
+    expect(cakisma.status).toBe(409);
+    expect(gk.sohbetCopListesi(s.ctx).map((c) => c.id)).toEqual([s.id]);
+
+    const erken = temizlikYap(new Date(Date.now() + 29 * GUN));
+    expect(erken.silinenSohbet).toBe(0);
+    expect(gk.sohbetMesajlariGetir(s.ctx, s.id).length).toBeGreaterThan(0);
+
+    const gec = temizlikYap(new Date(Date.now() + 31 * GUN));
+    expect(gec.silinenSohbet).toBeGreaterThan(0);
+    expect(gec.sohbetDosyalari).toContain(s.yol);
+    medyaDosyalariniSil(gec.sohbetDosyalari);
+    expect(gk.sohbetMesajlariGetir(s.ctx, s.id)).toEqual([]);
+    expect(fs.existsSync(medyaTamYolu(s.yol))).toBe(false);
+    expect(gk.sohbetGetir(s.ctx, acik.id)).not.toBeNull();
+  });
+
+  it("çöpteki sohbetin dosyası adresle açılmaz (404); önbellek her açılışta yeniden doğrular (ETag / 304); geri yüklenince açılır", async () => {
+    const s = await kurulum("SilMedya");
+    const medyaId = gk.sohbetMesajlariGetir(s.ctx, s.id).find((m) => m.medya)!.medya!.id;
+    const al = (basliklar: Record<string, string> = {}) =>
+      medyaRotasi.GET(new Request(`${U}/api/medya/${medyaId}?indir=1`, { headers: basliklar }), { params: Promise.resolve({ id: medyaId }) });
+
+    const ilk = await al();
+    expect(ilk.status).toBe(200);
+    expect(ilk.headers.get("Cache-Control")).toBe("private, no-cache");
+    const etag = ilk.headers.get("ETag")!;
+    expect(etag).toMatch(/^"[0-9a-z]+-[0-9a-z]+"$/);
+    expect(await ilk.text()).toBe("%PDF-1.4 deneme");
+    const ayni = await al({ "If-None-Match": etag });
+    expect(ayni.status).toBe(304);
+    expect(await ayni.text()).toBe("");
+    expect((await al({ "If-None-Match": '"baska"' })).status).toBe(200);
+
+    expect((await sil(s.id)).status).toBe(200);
+    expect(gk.medyaGetir(s.ctx, medyaId)).toBeNull();
+    expect(gk.medyaGetir(s.ctx, medyaId, { copDahil: true })?.id).toBe(medyaId);
+    expect((await al()).status).toBe(404);
+    expect((await al({ "If-None-Match": etag })).status).toBe(404);
+
+    expect((await geriYukleRotasi.POST(istek("POST", {}), p(s.id))).status).toBe(200);
+    expect((await al()).status).toBe(200);
+  });
+
+  it("işçi çöpteki sohbetin bekleyen medyasını indirmez ve onun için uyanmaz; geri yüklenince sırası gelir", async () => {
+    const s = await kurulum("SilIndirme");
+    const g = gk.gelenMesajYaz(s.ctx, {
+      baglantiId: s.n.id,
+      leadId: s.k.id,
+      wamid: "wamid.COP-FOTO",
+      tur: "image",
+      metin: null,
+      medyaId: "meta-foto-1",
+      medya: { mime: "image/jpeg", dosyaAdi: null, metaSha256: null },
+      metaZamani: null,
+    })!;
+    const medyaId = (db.$client.prepare("select id from sohbet_medyalari where mesaj_id = ?").get(g.mesajId) as { id: string }).id;
+    const simdi = new Date();
+    const siradakiler = () => medyaKuyrugu.indirilecekMedyalar(simdi, 500).map((m) => m.id);
+    expect(siradakiler()).toContain(medyaId);
+    expect(medyaKuyrugu.sonrakiMedyaDenemesi(simdi)).not.toBeNull();
+
+    expect((await sil(s.id)).status).toBe(200);
+    expect(siradakiler()).not.toContain(medyaId);
+    expect(medyaKuyrugu.sonrakiMedyaDenemesi(simdi)).toBeNull();
+
+    expect((await geriYukleRotasi.POST(istek("POST", {}), p(s.id))).status).toBe(200);
+    expect(siradakiler()).toContain(medyaId);
+  });
+
+  it("çöpteki sohbette zaten olan ileti Meta'dan yeniden gelirse yeni, boş sohbet açılmaz", async () => {
+    const s = await kurulum("SilTekrar");
+    const wamid = (db.$client.prepare("select wamid from sohbet_mesajlari where sohbet_id = ? and yon = 'gelen'").get(s.id) as { wamid: string }).wamid;
+    expect((await sil(s.id)).status).toBe(200);
+    const sohbetSayisi = () => (db.$client.prepare("select count(*) n from sohbetler where tenant_id = ?").get(s.ctx.tenantId) as { n: number }).n;
+    const once = sohbetSayisi();
+
+    // Repo düzeyinde: tekrar denetimi sohbet açılmadan önce.
+    const girdi = { baglantiId: s.n.id, leadId: s.k.id, wamid, tur: "text" as const, metin: "İlgileniyorum", medyaId: null, metaZamani: null };
+    expect(gk.gelenMesajYaz(s.ctx, girdi)).toBeNull();
+    expect(sohbetSayisi()).toBe(once);
+    expect(gk.sohbetBul(s.ctx, s.n.id, s.k.id)).toBeNull();
+
+    // Webhook düzeyinde: 7 günlük kimlik kaydı silinmiş olsa da (bakım) yeni sohbet açılmaz.
+    db.$client.prepare("delete from whatsapp_gelen_kimlikleri where tenant_id = ?").run(s.ctx.tenantId);
+    await bildirim(s.n, {
+      contacts: [{ profile: { name: "Müşteri" }, wa_id: "905325500001" }],
+      messages: [{ from: "905325500001", id: wamid, timestamp: String(Math.floor(Date.now() / 1000)), type: "text", text: { body: "İlgileniyorum" } }],
+    });
+    expect(sohbetSayisi()).toBe(once);
+    expect(gk.sohbetBul(s.ctx, s.n.id, s.k.id)).toBeNull();
+    expect((await liste("")).sohbetler).toEqual([]);
+
+    // Yeni bir ileti yine yeni sohbet açar.
+    await yaz(s.n, "905325500001", "Yeni soru");
+    expect(gk.sohbetBul(s.ctx, s.n.id, s.k.id)).not.toBeNull();
   });
 
   it("RET bilgisi ve engel listesi korunur; silindikten sonra da şablon gitmez", async () => {
@@ -478,7 +592,7 @@ describe("sohbet silme", () => {
     const engel = () => (db.$client.prepare("select count(*) n from engel_listesi where tenant_id = ?").get(ctx.tenantId) as { n: number }).n;
     const engelOnce = engel();
     expect(engelOnce).toBeGreaterThan(0);
-    expect((await sil(sohbetId(ctx, n, k.id), "Kişi 0001")).status).toBe(200);
+    expect((await sil(sohbetId(ctx, n, k.id))).status).toBe(200);
     expect(kayitGetir(ctx, k.id)?.iletiIzni).toBe("ret");
     expect(whatsappKisisiGetir(ctx, k.id)?.izin).toBe("ret");
     expect(engel()).toBe(engelOnce);
@@ -499,19 +613,16 @@ describe("sohbet silme", () => {
     await yaz(n, "905325700001", "Soru");
     gk.gidenMesajYaz(ctx, { baglantiId: n.id, leadId: k.id, kaynak: "temsilci", tur: "template", metin: "Şablon", wamid: "wamid.S24", teslimDurumu: "sent", ilkDurum: "acik" });
     const id = sohbetId(ctx, n, k.id);
-    const y = await sil(id, "Kişi 0001");
+    const y = await sil(id);
     expect(y.status).toBe(409);
     expect(gk.sohbetGetir(ctx, id)).not.toBeNull();
-    // 24 saat sonra silinebilir.
-    expect(servis.sohbetiSil(ctx, id, "Kişi 0001", new Date(Date.now() + 25 * SAAT))).toMatchObject({ mesaj: 2 });
+    // 24 saat sonra çöpe alınabilir.
+    expect(servis.sohbetiSil(ctx, id, new Date(Date.now() + 25 * SAAT))).toMatchObject({ mesaj: 2 });
   });
 
-  it("arayüz metni: uyarı aynen; \"Herkesten sil\" hiçbir yerde yok", () => {
-    expect(lib.SOHBET_SILME_UYARISI).toBe(
-      "Bu sohbet ve dosyaları yalnızca Harita CRM'den kalıcı olarak silinir; müşterinin telefonundaki mesajlar silinmez.",
-    );
-    expect(lib.silmeOnayiDogruMu("ayşe  YILMAZ", "Ayşe Yılmaz")).toBe(true);
-    expect(lib.silmeOnayiDogruMu("", "")).toBe(false);
+  it("arayüz metni: basit onay ve geri al; \"Herkesten sil\" ve ad yazma yok", () => {
+    expect(lib.SOHBET_SILME_UYARISI).toBe("Bu sohbet ve dosyaları silinsin mi?");
+    expect(lib.SOHBET_SILME_GERI_AL_MS).toBe(10_000);
     const dosyalar = (k: string): string[] =>
       fs.readdirSync(k, { withFileTypes: true }).flatMap((g) => (g.isDirectory() ? dosyalar(path.join(k, g.name)) : [path.join(k, g.name)]));
     for (const d of dosyalar(path.resolve(__dirname, "../src"))) {
@@ -520,5 +631,9 @@ describe("sohbet silme", () => {
     const istemci = fs.readFileSync(path.resolve(__dirname, "../src/app/(app)/gelen-kutusu/gelen-kutusu.tsx"), "utf8");
     expect(istemci).toContain("{props.yonetici && (");
     expect(istemci).toContain("{SOHBET_SILME_UYARISI}");
+    expect(istemci).toContain("SOHBET_SILME_GERI_AL_MS");
+    expect(istemci).toContain('etiket: "Geri al"');
+    expect(istemci).not.toContain("adını yazın");
+    expect(istemci).toContain("\n            Sil\n");
   });
 });

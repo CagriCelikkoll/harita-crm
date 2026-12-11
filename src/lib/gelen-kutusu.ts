@@ -572,12 +572,8 @@ export const otomatikKapatmaGunuMu = (n: unknown): n is OtomatikKapatmaGunu => (
 /** Toplu kapatmada bir istekte en fazla sohbet. */
 export const TOPLU_KAPATMA_AZAMI = 200;
 
-/** Sohbet silme onay penceresinin metni (yalnızca yönetici). */
-export const SOHBET_SILME_UYARISI =
-  "Bu sohbet ve dosyaları yalnızca Harita CRM'den kalıcı olarak silinir; müşterinin telefonundaki mesajlar silinmez.";
+/** Sohbet silme onay penceresinin sorusu (yalnızca yönetici). Ad yazılmaz; 30 gün çöp kutusunda kalır. */
+export const SOHBET_SILME_UYARISI = "Bu sohbet ve dosyaları silinsin mi?";
 
-/** Silme onayı: kullanıcının yazdığı ad sohbetin adıyla (büyük/küçük harf ve fazla boşluk duyarsız) aynı mı. */
-export const silmeOnayiDogruMu = (yazilan: string, ad: string) => {
-  const sade = (s: string) => s.normalize("NFC").toLocaleLowerCase("tr").replace(/\s+/g, " ").trim();
-  return sade(yazilan) !== "" && sade(yazilan) === sade(ad);
-};
+/** Silindikten sonra bu kadar süre "Geri al" bildirimi durur. */
+export const SOHBET_SILME_GERI_AL_MS = 10_000;

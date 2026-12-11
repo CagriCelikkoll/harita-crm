@@ -2,10 +2,11 @@
 // (ctx.tenantId) ile süzer. Sohbeti ya da mesajı değiştiren her işlem çalışma alanının sayacını (gelen_kutusu_surumu)
 // artırır ve yeni değeri satırın surum alanına yazar: istemci "bu sürümden sonrası" diye sorar (degisiklikler).
 // İç fonksiyonlar kendi transaction'larını açar; çağıranın transaction'ı içinde savepoint olur (better-sqlite3).
-import { and, asc, desc, eq, gt, inArray, isNull, lt, or, sql, type SQL } from "drizzle-orm";
+import { and, asc, desc, eq, gt, inArray, isNotNull, isNull, lt, or, sql, type SQL } from "drizzle-orm";
 import { alias } from "drizzle-orm/sqlite-core";
 import { WHATSAPP_TESLIM_SIRASI } from "@/lib/whatsapp-api";
-import { DENETIM_SOHBET_SILME } from "@/lib/denetim";
+import { DENETIM_SOHBET_GERI_YUKLEME, DENETIM_SOHBET_SILME } from "@/lib/denetim";
+import { COP_KUTUSU_GUN } from "@/lib/sabitler";
 import {
   MESAJ_SAYFA_BOYUTU,
   medyaIndirilir,
@@ -57,16 +58,19 @@ export function gelenKutusuSurumuGetir(ctx: TenantContext): number {
   return db.select({ s: gelenKutusuSurumu.surum }).from(gelenKutusuSurumu).where(eq(gelenKutusuSurumu.tenantId, ctx.tenantId)).get()?.s ?? 0;
 }
 
+const aktifSohbet = isNull(sohbetler.silindiTarihi);
+
 export function sohbetGetir(ctx: TenantContext, id: string): Sohbet | null {
-  return db.select().from(sohbetler).where(and(eq(sohbetler.tenantId, ctx.tenantId), eq(sohbetler.id, id))).get() ?? null;
+  return db.select().from(sohbetler).where(and(eq(sohbetler.tenantId, ctx.tenantId), eq(sohbetler.id, id), aktifSohbet)).get() ?? null;
 }
 
+/** Gelen kutuda görünen sohbet (çöptekiler yok). Kişi ve numara başına en fazla bir tane. */
 export function sohbetBul(ctx: TenantContext, baglantiId: string, leadId: string): Sohbet | null {
   return (
     db
       .select()
       .from(sohbetler)
-      .where(and(eq(sohbetler.tenantId, ctx.tenantId), eq(sohbetler.baglantiId, baglantiId), eq(sohbetler.leadId, leadId)))
+      .where(and(eq(sohbetler.tenantId, ctx.tenantId), eq(sohbetler.baglantiId, baglantiId), eq(sohbetler.leadId, leadId), aktifSohbet))
       .get() ?? null
   );
 }
@@ -128,6 +132,13 @@ export type GelenMesajGirdisi = {
  */
 export function gelenMesajYaz(ctx: TenantContext, g: GelenMesajGirdisi, simdi = new Date()): { sohbetId: string; mesajId: string } | null {
   return db.transaction(() => {
+    // Tekrar denetimi sohbetten önce: ileti zaten kayıtlıysa (çöpteki sohbette bile) yeni, boş sohbet açılmaz.
+    const kayitli = db
+      .select({ id: sohbetMesajlari.id })
+      .from(sohbetMesajlari)
+      .where(and(eq(sohbetMesajlari.tenantId, ctx.tenantId), eq(sohbetMesajlari.wamid, g.wamid)))
+      .get();
+    if (kayitli) return null;
     const sohbet = sohbetHazirla(ctx, g.baglantiId, g.leadId, "acik", simdi);
     const tarih = g.metaZamani && g.metaZamani.getTime() <= simdi.getTime() ? g.metaZamani : simdi;
     const surum = surumAl(ctx);
@@ -412,7 +423,7 @@ function cipKosulu(cip: SohbetCipi, simdi: Date): SQL {
 }
 
 function sohbetKosulu(ctx: TenantContext, f: SohbetFiltresi): SQL | undefined {
-  const kosul: (SQL | undefined)[] = [eq(sohbetler.tenantId, ctx.tenantId)];
+  const kosul: (SQL | undefined)[] = [eq(sohbetler.tenantId, ctx.tenantId), aktifSohbet];
   for (const c of new Set(f.cipler ?? [])) kosul.push(cipKosulu(c, f.simdi ?? new Date()));
   if (f.baglantiId) kosul.push(eq(sohbetler.baglantiId, f.baglantiId));
   if (f.durum) kosul.push(eq(sohbetler.durum, f.durum));
@@ -518,7 +529,7 @@ export function okunmamisSayilari(ctx: TenantContext): Map<string, number> {
   for (const r of db
     .select({ b: sohbetler.baglantiId, n: sql<number>`sum(${sohbetler.okunmamis})` })
     .from(sohbetler)
-    .where(and(eq(sohbetler.tenantId, ctx.tenantId), gt(sohbetler.okunmamis, 0)))
+    .where(and(eq(sohbetler.tenantId, ctx.tenantId), gt(sohbetler.okunmamis, 0), aktifSohbet))
     .groupBy(sohbetler.baglantiId)
     .all()) {
     sonuc.set(r.b, r.n);
@@ -601,9 +612,20 @@ export function sohbetMesajlariGetir(
   return satirlar.map(satiraCevir);
 }
 
-/** Gelen medya satırı (yalnızca bu çalışma alanının). */
-export function medyaGetir(ctx: TenantContext, id: string): SohbetMedyasi | null {
-  return db.select().from(sohbetMedyalari).where(and(eq(sohbetMedyalari.tenantId, ctx.tenantId), eq(sohbetMedyalari.id, id))).get() ?? null;
+/**
+ * Medya satırı (yalnızca bu çalışma alanının). Sohbeti çöp kutusundaysa null (dosya adresle de açılmaz);
+ * copDahil: işçinin kendi dosya temizliği gibi iç işler için çöpteki satırı da döndürür.
+ */
+export function medyaGetir(ctx: TenantContext, id: string, secenek: { copDahil?: boolean } = {}): SohbetMedyasi | null {
+  return (
+    db
+      .select({ m: sohbetMedyalari })
+      .from(sohbetMedyalari)
+      .leftJoin(sohbetMesajlari, and(eq(sohbetMesajlari.tenantId, sohbetMedyalari.tenantId), eq(sohbetMesajlari.id, sohbetMedyalari.mesajId)))
+      .leftJoin(sohbetler, and(eq(sohbetler.tenantId, sohbetMesajlari.tenantId), eq(sohbetler.id, sohbetMesajlari.sohbetId)))
+      .where(and(eq(sohbetMedyalari.tenantId, ctx.tenantId), eq(sohbetMedyalari.id, id), secenek.copDahil ? undefined : aktifSohbet))
+      .get()?.m ?? null
+  );
 }
 
 /** Çalışma alanının diskte duran (indirilmiş) medyası: toplam bayt ve dosya sayısı. */
@@ -621,7 +643,7 @@ export function degisenSohbetler(ctx: TenantContext, sonra: number): string[] {
   return db
     .select({ id: sohbetler.id })
     .from(sohbetler)
-    .where(and(eq(sohbetler.tenantId, ctx.tenantId), gt(sohbetler.surum, sonra)))
+    .where(and(eq(sohbetler.tenantId, ctx.tenantId), gt(sohbetler.surum, sonra), aktifSohbet))
     .orderBy(desc(sohbetler.surum))
     .limit(200)
     .all()
@@ -696,16 +718,28 @@ export function sohbetleriKapat(ctx: TenantContext, idler: string[]): number {
   });
 }
 
-/** Silme sonucu: silinen satır sayıları ve diskten silinecek medya dosyalarının göreli yolları. */
-export type SohbetSilmeSonucu = { mesaj: number; medya: number; not: number; dosyalar: string[] };
+/** Silme sonucu: çöpe alınan satır sayıları (dosyalar diskte kalır). */
+export type SohbetSilmeSonucu = { mesaj: number; medya: number; not: number };
+
+const GUN_MS = 86_400_000;
+
+function sohbetSayilari(ctx: TenantContext, id: string) {
+  const ayni = and(eq(sohbetMesajlari.tenantId, ctx.tenantId), eq(sohbetMesajlari.sohbetId, id));
+  const mesaj = db.select({ n: sql<number>`count(*)` }).from(sohbetMesajlari).where(ayni).get()?.n ?? 0;
+  const medya = db.select({ n: sql<number>`count(*)` }).from(sohbetMedyalari).innerJoin(sohbetMesajlari, and(eq(sohbetMesajlari.tenantId, sohbetMedyalari.tenantId), eq(sohbetMesajlari.id, sohbetMedyalari.mesajId))).where(ayni).get()?.n ?? 0;
+  const not =
+    db
+      .select({ n: sql<number>`count(*)` })
+      .from(sohbetNotlari)
+      .where(and(eq(sohbetNotlari.tenantId, ctx.tenantId), eq(sohbetNotlari.sohbetId, id)))
+      .get()?.n ?? 0;
+  return { mesaj, medya, not };
+}
 
 /**
- * Sohbeti yalnızca Harita CRM'den kalıcı olarak siler (yalnızca yönetici): mesajlar, medya satırları, iç notlar ve
- * bildirim kuyruğu (bileşik yabancı anahtarla, aynı işlemde). Kayıt (lead), WhatsApp izni / RET, engel listesi ve
- * kampanya istatistikleri (message_queue) korunur. Kayda olay ve çalışma alanının denetim kaydına satır yazılır.
- * Dosyaların diskten silinmesi çağıranın işidir (dönen yollar; kalan dosyayı günlük medya bakımı da siler).
- * Son 24 saatte bu sohbetten temsilcinin gönderdiği şablon varsa silinmez (409): Meta limitinin payı bu iletilerden
- * sayılır (repo/kuyruk whatsappSon24Saat). Sohbet yoksa null.
+ * Sohbeti çöp kutusuna alır (yalnızca yönetici). Mesajlar, dosyalar ve notlar satırda kalır; COP_KUTUSU_GUN gün sonra
+ * günlük bakım kalıcı siler. Kayıt, izin / RET ve kampanya istatistikleri korunur. Son 24 saatte temsilci şablonu
+ * varsa alınmaz (409). Sohbet yoksa null. Müşteri yeniden yazarsa yeni sohbet açılır; bu sohbet çöpte kalır.
  */
 export function sohbetSil(ctx: TenantContext, id: string, g: { ad: string; numara: string }, simdi = new Date()): SohbetSilmeSonucu | null {
   yoneticiOlmali(ctx);
@@ -729,24 +763,12 @@ export function sohbetSil(ctx: TenantContext, id: string, g: { ad: string; numar
     if (yeniSablon) {
       throw new KayitKuraliHatasi("Bu sohbetten son 24 saatte şablon gönderildi; Meta gönderim limiti hesabı bozulmasın diye 24 saat sonra silebilirsiniz.", 409);
     }
-    const mesaj = db.select({ n: sql<number>`count(*)` }).from(sohbetMesajlari).where(ayni).get()?.n ?? 0;
-    const medyalar = db
-      .select({ yol: sohbetMedyalari.yol })
-      .from(sohbetMedyalari)
-      .innerJoin(sohbetMesajlari, and(eq(sohbetMesajlari.tenantId, sohbetMedyalari.tenantId), eq(sohbetMesajlari.id, sohbetMedyalari.mesajId)))
-      .where(ayni)
-      .all();
-    const not =
-      db
-        .select({ n: sql<number>`count(*)` })
-        .from(sohbetNotlari)
-        .where(and(eq(sohbetNotlari.tenantId, ctx.tenantId), eq(sohbetNotlari.sohbetId, id)))
-        .get()?.n ?? 0;
-    // Satırlar bileşik yabancı anahtarlarla (ON DELETE CASCADE) silinir: mesajlar → medya, notlar, bildirim kuyruğu.
-    db.delete(sohbetler).where(and(eq(sohbetler.tenantId, ctx.tenantId), eq(sohbetler.id, id))).run();
-    surumAl(ctx);
+    const sayilar = sohbetSayilari(ctx, id);
+    const surum = surumAl(ctx);
+    db.update(sohbetler).set({ silindiTarihi: simdi, surum }).where(and(eq(sohbetler.tenantId, ctx.tenantId), eq(sohbetler.id, id))).run();
+    db.delete(bildirimKuyrugu).where(and(eq(bildirimKuyrugu.tenantId, ctx.tenantId), eq(bildirimKuyrugu.sohbetId, id))).run();
     const kullaniciAdi = db.select({ ad: user.name }).from(user).where(eq(user.id, ctx.userId)).get()?.ad ?? null;
-    const ozet = `"${g.ad}" (numara: ${g.numara}): ${mesaj} mesaj, ${medyalar.length} dosya, ${not} iç not`;
+    const ozet = `"${g.ad}" (numara: ${g.numara}): ${sayilar.mesaj} mesaj, ${sayilar.medya} dosya, ${sayilar.not} iç not`;
     db.insert(denetimKayitlari)
       .values({
         id: crypto.randomUUID(),
@@ -755,7 +777,7 @@ export function sohbetSil(ctx: TenantContext, id: string, g: { ad: string; numar
         kullaniciAdi,
         olay: DENETIM_SOHBET_SILME,
         deger: id,
-        aciklama: `Sohbet yalnızca Harita CRM'den silindi ${ozet}. Kayıt, izin / RET bilgisi ve kampanya istatistikleri korundu.`,
+        aciklama: `Sohbet çöp kutusuna alındı ${ozet}. ${COP_KUTUSU_GUN} gün içinde geri yüklenebilir. Kayıt, izin / RET bilgisi ve kampanya istatistikleri korundu.`,
         tarih: simdi,
       })
       .run();
@@ -765,13 +787,125 @@ export function sohbetSil(ctx: TenantContext, id: string, g: { ad: string; numar
         tenantId: ctx.tenantId,
         leadId: sohbet.leadId,
         tur: "whatsapp_gelen",
-        aciklama: `Gelen kutusu sohbeti Harita CRM'den silindi (numara: ${g.numara}; silen: ${kullaniciAdi ?? "yönetici"}). Müşterinin telefonundaki mesajlar silinmedi.`,
+        aciklama: `Gelen kutusu sohbeti çöp kutusuna alındı (numara: ${g.numara}; silen: ${kullaniciAdi ?? "yönetici"}). Müşterinin telefonundaki mesajlar silinmedi.`,
         kullaniciId: ctx.userId || null,
         sistem: true,
       })
       .run();
-    return { mesaj, medya: medyalar.length, not, dosyalar: medyalar.map((m) => m.yol).filter((y): y is string => Boolean(y)) };
+    return sayilar;
   });
+}
+
+/**
+ * Çöpteki sohbeti geri yükler. Aynı kişi ve numarada açık sohbet varsa 409 (eski mesajlar çöpte kalır).
+ * Çöpte değilse false.
+ */
+export function sohbetGeriYukle(ctx: TenantContext, id: string, simdi = new Date()): boolean {
+  yoneticiOlmali(ctx);
+  return db.transaction(() => {
+    const sohbet = db
+      .select()
+      .from(sohbetler)
+      .where(and(eq(sohbetler.tenantId, ctx.tenantId), eq(sohbetler.id, id), isNotNull(sohbetler.silindiTarihi)))
+      .get();
+    if (!sohbet) return false;
+    if (sohbetBul(ctx, sohbet.baglantiId, sohbet.leadId)) {
+      throw new KayitKuraliHatasi("Bu kişiyle bu numarada açık bir sohbet var. Eski mesajlar çöp kutusunda duruyor.", 409);
+    }
+    const surum = surumAl(ctx);
+    db.update(sohbetler).set({ silindiTarihi: null, surum }).where(and(eq(sohbetler.tenantId, ctx.tenantId), eq(sohbetler.id, id))).run();
+    const kullaniciAdi = db.select({ ad: user.name }).from(user).where(eq(user.id, ctx.userId)).get()?.ad ?? null;
+    db.insert(denetimKayitlari)
+      .values({
+        id: crypto.randomUUID(),
+        tenantId: ctx.tenantId,
+        kullaniciId: ctx.userId || null,
+        kullaniciAdi,
+        olay: DENETIM_SOHBET_GERI_YUKLEME,
+        deger: id,
+        aciklama: "Sohbet çöp kutusundan geri yüklendi.",
+        tarih: simdi,
+      })
+      .run();
+    return true;
+  });
+}
+
+export type CopSohbeti = { id: string; ad: string; telefon: string | null; silindiTarihi: string; kalanGun: number };
+
+/** Çöp kutusundaki sohbetler (en son silinen önce, en fazla 200). Yalnızca yönetici. */
+export function sohbetCopListesi(ctx: TenantContext, simdi = new Date()): CopSohbeti[] {
+  yoneticiOlmali(ctx);
+  return db
+    .select({
+      id: sohbetler.id,
+      isletmeAdi: leads.isletmeAdi,
+      yetkiliAdi: leads.yetkiliAdi,
+      telefon: leads.ekTelefon,
+      silindiTarihi: sohbetler.silindiTarihi,
+    })
+    .from(sohbetler)
+    .innerJoin(leads, and(eq(leads.tenantId, sohbetler.tenantId), eq(leads.id, sohbetler.leadId)))
+    .where(and(eq(sohbetler.tenantId, ctx.tenantId), isNotNull(sohbetler.silindiTarihi)))
+    .orderBy(desc(sohbetler.silindiTarihi), desc(sohbetler.id))
+    .limit(200)
+    .all()
+    .map((s) => {
+      const silindi = s.silindiTarihi!;
+      return {
+        id: s.id,
+        ad: s.isletmeAdi?.trim() || s.yetkiliAdi?.trim() || "İsimsiz kişi",
+        telefon: s.telefon,
+        silindiTarihi: silindi.toISOString(),
+        kalanGun: Math.max(0, Math.ceil((silindi.getTime() + COP_KUTUSU_GUN * GUN_MS - simdi.getTime()) / GUN_MS)),
+      };
+    });
+}
+
+/**
+ * Çöpte COP_KUTUSU_GUN günü dolan sohbetleri kalıcı siler (mesaj, medya satırı, not; dosya yolları döner).
+ * Kiracılar arasıdır (günlük bakım). Denetim satırı çalışma alanı başına yazılır.
+ */
+export function suresiDolanSohbetleriSil(simdi = new Date(), tx: Pick<typeof db, "select" | "delete" | "insert"> = db): { adet: number; dosyalar: string[] } {
+  const sinir = new Date(simdi.getTime() - COP_KUTUSU_GUN * GUN_MS);
+  const copteki = tx
+    .select({ id: sohbetler.id, tenantId: sohbetler.tenantId })
+    .from(sohbetler)
+    .where(and(isNotNull(sohbetler.silindiTarihi), lt(sohbetler.silindiTarihi, sinir)))
+    .all();
+  if (!copteki.length) return { adet: 0, dosyalar: [] };
+  const idler = copteki.map((s) => s.id);
+  const dosyalar: string[] = [];
+  for (let i = 0; i < idler.length; i += 200) {
+    const parca = idler.slice(i, i + 200);
+    dosyalar.push(
+      ...tx
+        .select({ yol: sohbetMedyalari.yol })
+        .from(sohbetMedyalari)
+        .innerJoin(sohbetMesajlari, and(eq(sohbetMesajlari.tenantId, sohbetMedyalari.tenantId), eq(sohbetMesajlari.id, sohbetMedyalari.mesajId)))
+        .where(inArray(sohbetMesajlari.sohbetId, parca))
+        .all()
+        .flatMap((m) => (m.yol ? [m.yol] : [])),
+    );
+    tx.delete(sohbetler).where(inArray(sohbetler.id, parca)).run();
+  }
+  const kiraci = new Map<string, number>();
+  for (const s of copteki) kiraci.set(s.tenantId, (kiraci.get(s.tenantId) ?? 0) + 1);
+  for (const [tenantId, n] of kiraci) {
+    tx.insert(denetimKayitlari)
+      .values({
+        id: crypto.randomUUID(),
+        tenantId,
+        kullaniciId: null,
+        kullaniciAdi: "Günlük bakım",
+        olay: DENETIM_SOHBET_SILME,
+        deger: String(n),
+        aciklama: `Çöp kutusunda ${COP_KUTUSU_GUN} günü dolan ${n} sohbet kalıcı silindi (mesajlar, dosyalar ve notlar).`,
+        tarih: simdi,
+      })
+      .run();
+  }
+  return { adet: copteki.length, dosyalar };
 }
 
 // --- Kullanıcı tercihi ---

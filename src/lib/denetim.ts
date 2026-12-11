@@ -24,8 +24,10 @@ export const DENETIM_SUNUCU_SIFRE = "sunucu_sifre_sifirlama";
 /** Yöneticinin bir üyenin rolünü değiştirmesi (repo/calisma-alani.ts uyeRoluDegistir yazar). */
 export const DENETIM_ROL_DEGISIKLIGI = "uye_rol_degisikligi";
 
-/** Gelen kutusunda sohbetin (yalnızca Harita CRM'den) silinmesi (repo/gelen-kutusu.ts sohbetSil yazar). */
+/** Gelen kutusunda sohbetin çöp kutusuna alınması (repo/gelen-kutusu.ts sohbetSil yazar). */
 export const DENETIM_SOHBET_SILME = "sohbet_silme";
+/** Çöp kutusundaki sohbetin geri yüklenmesi. */
+export const DENETIM_SOHBET_GERI_YUKLEME = "sohbet_geri_yukleme";
 
 /** Düşük ya da orta kalitede kampanya başlatma / devam ettirme onayı (repo/kampanyalar.ts yazar). */
 export const DENETIM_KAMPANYA_KALITE_ONAYI = "kampanya_kalite_onayi";
@@ -35,6 +37,7 @@ export const GECMIS_OLAYLARI = [
   DENETIM_IYS_KONTROLU,
   DENETIM_TOPLU_KAYIT,
   DENETIM_SOHBET_SILME,
+  DENETIM_SOHBET_GERI_YUKLEME,
   DENETIM_KAMPANYA_KALITE_ONAYI,
   DENETIM_DUSUK_KALITE_SAAT_SINIRI,
 ] as const;

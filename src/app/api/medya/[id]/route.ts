@@ -3,6 +3,7 @@
 // yorumlayamaz. Görseller satır içi gösterilir (?indir=1 ile iner), ancak yalnızca ilk baytları (imza) beyan edilen görsel
 // türüyle uyuşuyorsa; uyuşmazsa dosya olarak iner; belge, ses ve video her zaman dosya olarak iner
 // (oynatıcı yine çalar). Tek parçalı Range isteği 206 ile yanıtlanır: Safari video oynatmak ve ileri sarmak için ister.
+// Sohbeti çöp kutusundaki medya 404. Önbellek: private, no-cache + ETag (If-None-Match eşleşirse 304).
 import fs from "node:fs";
 import { Readable } from "node:stream";
 import { bulunamadi, yetkisiz } from "@/server/api-yardimci";
@@ -26,8 +27,15 @@ export async function GET(istek: Request, { params }: RouteContext<"/api/medya/[
     "X-Content-Type-Options": "nosniff",
     "Content-Security-Policy": "default-src 'none'; sandbox",
     "Cross-Origin-Resource-Policy": "same-origin",
-    "Cache-Control": "private, max-age=3600",
+    // Önbellekte kalabilir ama her açılışta yeniden doğrulanır (ETag → 304): çöpe alınan ya da silinen dosya
+    // tarayıcı önbelleğinden açılmaz, sunucu 404 döner.
+    "Cache-Control": "private, no-cache",
+    ETag: d.etiket,
   };
+  const eslesen = istek.headers.get("if-none-match");
+  if (eslesen && eslesen.split(",").some((e) => e.trim().replace(/^W\//, "") === d.etiket)) {
+    return new Response(null, { status: 304, headers: basliklar });
+  }
   const aralik = aralikCoz(istek.headers.get("range"), d.boyut);
   if (aralik === "gecersiz") {
     return new Response(null, { status: 416, headers: { ...basliklar, "Content-Range": `bytes */${d.boyut}` } });

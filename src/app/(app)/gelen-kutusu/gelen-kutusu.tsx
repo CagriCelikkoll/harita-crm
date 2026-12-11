@@ -43,7 +43,7 @@ import {
   pencereKapanmakUzere,
   RET_UYARISI,
   sablonParcala,
-  silmeOnayiDogruMu,
+  SOHBET_SILME_GERI_AL_MS,
   SOHBET_CIP_ADLARI,
   SOHBET_CIPLERI,
   SOHBET_SILME_UYARISI,
@@ -59,6 +59,7 @@ import {
   type SohbetOzetiDto,
 } from "@/lib/gelen-kutusu";
 import { DEMO_GONDERILDI } from "@/lib/demo";
+import { COP_KUTUSU_GUN } from "@/lib/sabitler";
 import { gecikmeliGonderici, type Bekleyen, type GecikmeliGonderici } from "@/lib/geri-al";
 import { hazirCevapDoldur, yanitaEkle } from "@/lib/hazir-cevaplar";
 import { GELEN_KUTUSU_TERCIH_ALANLARI, tarayiciDeposu, tercihAnahtari, tercihOku, tercihYaz } from "@/lib/liste-tercihi";
@@ -355,6 +356,10 @@ export function GelenKutusu(props: {
               setAyrinti(null);
               void listeYukle(filtreRef.current);
             }}
+            onGeriYuklendi={(id) => {
+              void listeYukle(filtreRef.current);
+              sohbetAc(id);
+            }}
             onDegisti={(a) => setAyrinti(a)}
             onSohbetAc={sohbetAc}
             onMesaj={(m) => setAyrinti((x) => (x && x.sohbet.id === secili.sohbet.id ? { ...x, mesajlar: mesajlariBirlestir(x.mesajlar, [m]) } : x))}
@@ -590,6 +595,7 @@ function SohbetEkrani(props: {
   yonetici: boolean;
   onGeri: () => void;
   onSilindi: () => void;
+  onGeriYuklendi: (id: string) => void;
   onDegisti: (a: SohbetAyrintisi) => void;
   /** Başka sohbeti aç (Şablon gönder sonrası yeni kişinin sohbeti; yönlendiren sohbet bağlantısı). */
   onSohbetAc: (id: string) => void;
@@ -722,7 +728,9 @@ function SohbetEkrani(props: {
             </button>
           )}
         </header>
-        {props.yonetici && <SilmePenceresi acik={silmeAcik} sohbetId={s.id} ad={s.ad} onKapat={() => setSilmeAcik(false)} onSilindi={props.onSilindi} />}
+        {props.yonetici && (
+          <SilmePenceresi acik={silmeAcik} sohbetId={s.id} onKapat={() => setSilmeAcik(false)} onSilindi={props.onSilindi} onGeriYuklendi={props.onGeriYuklendi} />
+        )}
 
         <div
           ref={liste}
@@ -801,29 +809,37 @@ function SohbetEkrani(props: {
 }
 
 /**
- * Sohbeti yalnızca Harita CRM'den kalıcı olarak silme (yalnızca yönetici): uyarı metni ve sohbetin adını yazarak onay.
- * Kayıt, izin / RET ve kampanya istatistikleri korunur; denetim kaydına yazılır (sunucu).
+ * Sohbeti çöp kutusuna alma (yalnızca yönetici): ad yazılmaz. 10 saniye "Geri al"; sonra Kayıtlar → Çöp kutusu.
  */
-function SilmePenceresi(props: { acik: boolean; sohbetId: string; ad: string; onKapat: () => void; onSilindi: () => void }) {
-  const [onay, setOnay] = useState("");
+function SilmePenceresi(props: { acik: boolean; sohbetId: string; onKapat: () => void; onSilindi: () => void; onGeriYuklendi: (id: string) => void }) {
   const [siliniyor, setSiliniyor] = useState(false);
   const [hata, setHata] = useState<string | null>(null);
-  const dogru = silmeOnayiDogruMu(onay, props.ad);
   const kapat = () => {
-    setOnay("");
     setHata(null);
     props.onKapat();
   };
   const sil = async () => {
     setSiliniyor(true);
     setHata(null);
-    const y = await apiIstek<{ silindi: { mesaj: number; medya: number; not: number } }>(`/api/sohbetler/${props.sohbetId}`, {
+    const id = props.sohbetId;
+    const y = await apiIstek<{ silindi: { mesaj: number; medya: number; not: number } }>(`/api/sohbetler/${id}`, {
       method: "DELETE",
-      govde: { onay },
+      govde: { onay: true },
     });
     setSiliniyor(false);
     if (!y.ok) return setHata(y.hata);
-    bildir(`Sohbet silindi (${y.veri.silindi.mesaj} mesaj, ${y.veri.silindi.medya} dosya, ${y.veri.silindi.not} not).`);
+    bildir("Sohbet silindi", "tamam", {
+      sureMs: SOHBET_SILME_GERI_AL_MS,
+      eylem: {
+        etiket: "Geri al",
+        calistir: () => {
+          void apiIstek(`/api/sohbetler/${id}/geri-yukle`, { method: "POST" }).then((g) => {
+            if (!g.ok) return bildir(g.hata, "hata");
+            props.onGeriYuklendi(id);
+          });
+        },
+      },
+    });
     kapat();
     props.onSilindi();
   };
@@ -831,28 +847,23 @@ function SilmePenceresi(props: { acik: boolean; sohbetId: string; ad: string; on
     <Diyalog
       acik={props.acik}
       onKapat={kapat}
-      baslik="Sohbeti sil"
-      genislik="orta"
+      baslik={SOHBET_SILME_UYARISI}
       eylemler={
         <>
           <button type="button" className="dugme" onClick={kapat}>
             Vazgeç
           </button>
-          <Dugme tur="tehlike" yukleniyor={siliniyor} disabled={!dogru} onClick={() => void sil()}>
-            Kalıcı olarak sil
+          <Dugme tur="tehlike" yukleniyor={siliniyor} onClick={() => void sil()}>
+            Sil
           </Dugme>
         </>
       }
     >
       <div className="flex flex-col gap-3">
-        <p className="rounded-md bg-tehlike-acik px-3 py-2 font-medium text-tehlike">{SOHBET_SILME_UYARISI}</p>
-        <p className="text-metin-ikincil">Mesajlar, dosyalar ve iç notlar silinir. Kişinin kaydı, izin / RET bilgisi ve kampanya istatistikleri korunur.</p>
-        <label className="etiket">
-          <span>
-            Onaylamak için sohbetin adını yazın: <span className="font-semibold text-metin">{props.ad}</span>
-          </span>
-          <input className="girdi" value={onay} autoComplete="off" onChange={(e) => setOnay(e.target.value)} maxLength={300} />
-        </label>
+        <p className="text-metin-ikincil">
+          Mesajlar, dosyalar ve notlar {COP_KUTUSU_GUN} gün çöp kutusunda kalır; sonra kalıcı silinir. Müşterinin telefonundaki mesajlar silinmez.
+          Kayıt, izin / RET bilgisi ve kampanya istatistikleri korunur.
+        </p>
         {hata && (
           <p role="alert" className="text-tehlike">
             {hata}

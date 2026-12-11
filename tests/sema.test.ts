@@ -108,6 +108,7 @@ const BEYAZ_LISTE: Record<string, string[]> = {
   sohbetler: [
     "id", "tenant_id", "baglanti_id", "lead_id", "durum", "atanan_kullanici", "son_mesaj_tarihi", "son_gelen_tarihi",
     "okunmamis", "bot_sus_bitis", "surum", "olusturma_tarihi",
+    "silindi_tarihi", // 0042: sohbet çöp kutusu; doluysa gelen kutusunda yok, 30 gün sonra kalıcı silinir
     "teklif_istegi_tarihi", // 0032: fiyat teklifi butonu (Meta buton yükü; metin değil)
   ],
   sohbet_mesajlari: [

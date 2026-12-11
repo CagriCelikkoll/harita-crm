@@ -84,7 +84,7 @@ function ozetUyusuyor(hex: string, meta: string | null): boolean {
 
 /** Kayıt indirildiyse hiçbir dosyaya dokunma (işçinin başarılı indirmesi silinmesin). */
 function yetimDosyayiSil(m: IndirilecekMedya, yol: string, tam: string) {
-  const kayit = medyaGetir(m.ctx, m.id);
+  const kayit = medyaGetir(m.ctx, m.id, { copDahil: true });
   if (kayit?.durum === "indirildi" || kayit?.yol === yol) return;
   fs.rmSync(tam, { force: true });
 }
@@ -260,7 +260,7 @@ export function medyaDto(m: SohbetMedyasi): MedyaDto {
 export function medyaDosyasi(
   ctx: TenantContext,
   id: string,
-): { tam: string; mime: string; boyut: number; gorunum: MedyaGorunumu; dosyaAdi: string } | null {
+): { tam: string; mime: string; boyut: number; gorunum: MedyaGorunumu; dosyaAdi: string; etiket: string } | null {
   const m = medyaGetir(ctx, id);
   if (!m || m.durum !== "indirildi" || !m.yol) return null;
   const mime = medyaMimeSadelestir(m.mime);
@@ -272,13 +272,18 @@ export function medyaDosyasi(
     return null;
   }
   let boyut: number;
+  let degisme: number;
   try {
-    boyut = fs.statSync(tam).size;
+    const st = fs.statSync(tam);
+    boyut = st.size;
+    degisme = Math.trunc(st.mtimeMs);
   } catch {
     return null;
   }
+  // ETag: dosya aynı kaldıkça aynı (tarayıcı her açılışta sunucuya sorar; çöpe giden dosya 404 alır).
+  const etiket = `"${boyut.toString(36)}-${degisme.toString(36)}"`;
   const { gorunum, uzanti } = MEDYA_MIME_TURLERI[mime];
   const ad = (m.dosyaAdi?.trim() || `whatsapp-${m.id.slice(0, 8)}`).replace(/[\u0000-\u001f\u007f"\\/]/g, "_").slice(0, 200);
   const dosyaAdi = ad.toLowerCase().endsWith(`.${uzanti}`) ? ad : `${ad}.${uzanti}`;
-  return { tam, mime, boyut, gorunum, dosyaAdi };
+  return { tam, mime, boyut, gorunum, dosyaAdi, etiket };
 }

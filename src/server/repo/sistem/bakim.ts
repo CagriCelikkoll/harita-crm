@@ -1,6 +1,6 @@
 // Zamanlanmış bakım işleri (npm run cleanup) ve uygulama başlangıcı. Kiracılar arası çalışır;
 // HTTP'den çağrılmaz.
-import { and, eq, inArray, isNotNull, lt, or, sql } from "drizzle-orm";
+import { and, eq, inArray, isNotNull, isNull, lt, or, sql } from "drizzle-orm";
 import { COP_KUTUSU_GUN, PLACES_KONUM_SAKLAMA_GUN, YARIM_KALDI_MESAJI } from "@/lib/sabitler";
 import { DENETIM_KAYIT_KALICI_SILME } from "@/lib/denetim";
 import { kayitlariKaliciSilTx } from "./kalici-silme";
@@ -22,6 +22,7 @@ import {
 } from "../../db/schema";
 import { ICE_AKTARMA_OTURUM_DAKIKA } from "@/lib/ice-aktarma";
 import { yarimKalanKosulu } from "./tarama-kosulu";
+import { suresiDolanSohbetleriSil } from "../gelen-kutusu";
 
 const GUN_MS = 24 * 60 * 60 * 1000;
 
@@ -164,7 +165,22 @@ export function temizlikYap(simdi = new Date()) {
         .run();
     }
 
-    return { silinenKonum, temizlenenMerkez, silinenKayit, silinenDavet, kapatilanIceAktarma, silinenGelenKimlik, bosaltilanMesaj, kapatilanSohbet, kaliciSilinen };
+    // 10) Çöp kutusunda süresi dolan sohbetler (mesaj, dosya satırı, not). Dosya yolları çağırana döner.
+    const sohbet = suresiDolanSohbetleriSil(simdi, tx);
+
+    return {
+      silinenKonum,
+      temizlenenMerkez,
+      silinenKayit,
+      silinenDavet,
+      kapatilanIceAktarma,
+      silinenGelenKimlik,
+      bosaltilanMesaj,
+      kapatilanSohbet,
+      kaliciSilinen,
+      silinenSohbet: sohbet.adet,
+      sohbetDosyalari: sohbet.dosyalar,
+    };
   });
 }
 
@@ -186,7 +202,7 @@ export function sessizSohbetleriKapat(simdi = new Date(), tx: Pick<typeof db, "s
     const idler = tx
       .select({ id: sohbetler.id })
       .from(sohbetler)
-      .where(and(eq(sohbetler.tenantId, a.tenantId), eq(sohbetler.durum, "acik"), sql`coalesce(${sohbetler.sonMesajTarihi}, ${sohbetler.olusturmaTarihi}) < ${sinir}`))
+      .where(and(eq(sohbetler.tenantId, a.tenantId), eq(sohbetler.durum, "acik"), isNull(sohbetler.silindiTarihi), sql`coalesce(${sohbetler.sonMesajTarihi}, ${sohbetler.olusturmaTarihi}) < ${sinir}`))
       .all()
       .map((r) => r.id);
     if (!idler.length) continue;

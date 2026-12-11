@@ -7,7 +7,9 @@
 import { useEffect, useRef, useState } from "react";
 
 const OLAY = "harita-bildirim";
-type Bildirim = { id: number; metin: string; tur: "tamam" | "hata" };
+const VARSAYILAN_SURE_MS = 4000;
+type BildirimEylemi = { etiket: string; calistir: () => void };
+type Bildirim = { id: number; metin: string; tur: "tamam" | "hata"; sureMs: number; eylem?: BildirimEylemi };
 
 /** Aynı bildirim bu süre içinde yeniden gelirse gösterilmez (ör. geliştirmede efektlerin iki kez çalışması). */
 export const TEKRAR_SURESI_MS = 1000;
@@ -16,8 +18,10 @@ export function tekrarMi(son: { metin: string; zaman: number } | null, metin: st
   return son !== null && son.metin === metin && zaman - son.zaman < TEKRAR_SURESI_MS;
 }
 
-export function bildir(metin: string, tur: Bildirim["tur"] = "tamam") {
-  window.dispatchEvent(new CustomEvent<Omit<Bildirim, "id">>(OLAY, { detail: { metin, tur } }));
+export function bildir(metin: string, tur: Bildirim["tur"] = "tamam", secenek?: { sureMs?: number; eylem?: BildirimEylemi }) {
+  window.dispatchEvent(
+    new CustomEvent<Omit<Bildirim, "id">>(OLAY, { detail: { metin, tur, sureMs: secenek?.sureMs ?? VARSAYILAN_SURE_MS, eylem: secenek?.eylem } }),
+  );
 }
 
 export function BildirimAlani() {
@@ -32,7 +36,7 @@ export function BildirimAlani() {
       son = { metin: detay.metin, zaman: simdi };
       const b = { ...detay, id: ++sayac };
       setListe((l) => [...l.slice(-2), b]);
-      setTimeout(() => setListe((l) => l.filter((x) => x.id !== b.id)), 4000);
+      setTimeout(() => setListe((l) => l.filter((x) => x.id !== b.id)), detay.sureMs);
     };
     window.addEventListener(OLAY, dinle);
     return () => window.removeEventListener(OLAY, dinle);
@@ -48,6 +52,21 @@ export function BildirimAlani() {
         >
           {b.tur === "tamam" ? "✓ " : ""}
           {b.metin}
+          {b.eylem && (
+            <>
+              {" · "}
+              <button
+                type="button"
+                className="font-semibold underline"
+                onClick={() => {
+                  b.eylem?.calistir();
+                  setListe((l) => l.filter((x) => x.id !== b.id));
+                }}
+              >
+                {b.eylem.etiket}
+              </button>
+            </>
+          )}
         </p>
       ))}
     </div>

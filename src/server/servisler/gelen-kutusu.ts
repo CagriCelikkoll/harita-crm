@@ -38,7 +38,6 @@ import {
   pencereAcik,
   pencereBitisi,
   mesajOzeti,
-  silmeOnayiDogruMu,
   TOPLU_KAPATMA_AZAMI,
   YANIT_AZAMI,
   type SohbetCipi,
@@ -86,6 +85,7 @@ import {
   sohbetGuncelle,
   sohbetleriKapat,
   sohbetleriListele,
+  sohbetGeriYukle,
   sohbetSil,
   sohbetMesajlariGetir,
   type SohbetFiltresi,
@@ -391,18 +391,17 @@ export function sohbetleriTopluKapat(ctx: TenantContext, idler: string[]): { kap
   return { kapatilan: sohbetleriKapat(ctx, idler) };
 }
 
-export const SilmeGirdisi = z.object({ onay: z.string().max(300) }).strict();
+export const SilmeGirdisi = z.object({ onay: z.literal(true) }).strict();
 
 /**
- * Sohbeti yalnızca Harita CRM'den kalıcı olarak siler (yalnızca yönetici; onay: sohbetin adı yazılmalı). Mesajlar,
- * medya dosyaları ve iç notlar silinir; kayıt, izin / RET ve kampanya istatistikleri korunur; denetim kaydına yazılır.
+ * Sohbeti çöp kutusuna alır (yalnızca yönetici; ad yazılmaz). Mesajlar, dosyalar ve notlar 30 gün saklanır.
+ * Kayıt, izin / RET ve kampanya istatistikleri korunur; denetim kaydına yazılır.
  */
-export function sohbetiSil(ctx: TenantContext, id: string, onay: string, simdi = new Date()): { mesaj: number; medya: number; not: number } {
+export function sohbetiSil(ctx: TenantContext, id: string, simdi = new Date()): { mesaj: number; medya: number; not: number } {
   if (ctx.rol !== "yonetici") throw new GelenKutusuHatasi("Sohbeti yalnızca yönetici silebilir.", 403);
   const satir = sohbetleriListele(ctx, { idler: [id] }).satirlar[0];
   if (!satir) throw new GelenKutusuHatasi("Sohbet bulunamadı.", 404);
   const ad = kisiAdi(satir);
-  if (!silmeOnayiDogruMu(onay, ad)) throw new GelenKutusuHatasi(`Onay için sohbetin adını aynen yazın: ${ad}`, 400);
   let sonuc: ReturnType<typeof sohbetSil>;
   try {
     sonuc = sohbetSil(ctx, id, { ad, numara: etiketler(ctx).get(satir.baglantiId) ?? numaraEtiketi(null) }, simdi);
@@ -412,15 +411,19 @@ export function sohbetiSil(ctx: TenantContext, id: string, onay: string, simdi =
     throw h;
   }
   if (!sonuc) throw new GelenKutusuHatasi("Sohbet bulunamadı.", 404);
-  // Dosyalar işlemden sonra silinir; silinemeyen kalırsa günlük medya bakımı (artakalan) siler.
-  for (const yol of sonuc.dosyalar) {
-    try {
-      fs.rmSync(medyaTamYolu(yol), { force: true });
-    } catch {
-      // geçersiz yol ya da erişim hatası: bakım temizler
-    }
+  return sonuc;
+}
+
+/** Çöp kutusundaki sohbeti geri yükler (yalnızca yönetici). Açık sohbet varsa 409. */
+export function sohbetiGeriYukle(ctx: TenantContext, id: string, simdi = new Date()): void {
+  if (ctx.rol !== "yonetici") throw new GelenKutusuHatasi("Sohbeti yalnızca yönetici geri yükleyebilir.", 403);
+  try {
+    if (!sohbetGeriYukle(ctx, id, simdi)) throw new GelenKutusuHatasi("Sohbet çöp kutusunda değil.", 404);
+  } catch (h) {
+    if (h instanceof YetkiHatasi) throw new GelenKutusuHatasi("Sohbeti yalnızca yönetici geri yükleyebilir.", 403);
+    if (h instanceof KayitKuraliHatasi) throw new GelenKutusuHatasi(h.message, h.durum);
+    throw h;
   }
-  return { mesaj: sonuc.mesaj, medya: sonuc.medya, not: sonuc.not };
 }
 
 export const NotGirdisi = z.object({ metin: z.string().trim().min(1, "Not boş olamaz.").max(NOT_AZAMI, `Not en fazla ${NOT_AZAMI} karakter olabilir.`) }).strict();

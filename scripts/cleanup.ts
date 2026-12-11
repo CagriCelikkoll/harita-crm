@@ -1,9 +1,10 @@
 // Kullanım: npm run cleanup   (cron ile günde bir kez çalıştırın, README'ye bakın)
 import "./ortam";
 import { temizlikYap, tumYarimKalanTaramalariKapat } from "../src/server/repo/sistem/bakim";
-import { medyaBakimi } from "../src/server/servisler/medya-dosyalari";
+import { medyaBakimi, medyaDosyalariniSil } from "../src/server/servisler/medya-dosyalari";
 
 const sonuc = temizlikYap();
+medyaDosyalariniSil(sonuc.sohbetDosyalari);
 const yarim = tumYarimKalanTaramalariKapat();
 const medya = medyaBakimi();
 console.log(

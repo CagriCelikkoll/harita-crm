@@ -822,11 +822,14 @@ export const sohbetler = sqliteTable(
     // gelen_kutusu_surumu imleci: sohbet satırını değiştiren son işlem.
     surum: integer("surum").notNull().default(0),
     olusturmaTarihi: zaman("olusturma_tarihi").notNull().default(simdi),
+    // Çöp kutusu (0042): doluysa gelen kutusunda yoktur; mesaj, dosya ve not satırda kalır. 30 gün sonra bakım siler.
+    silindiTarihi: zaman("silindi_tarihi"),
   },
   (t) => [
     foreignKey({ columns: [t.tenantId, t.leadId], foreignColumns: [leads.tenantId, leads.id] }).onDelete("cascade"),
     uniqueIndex("sohbetler_tenant_id_uq").on(t.tenantId, t.id),
-    uniqueIndex("sohbetler_kisi_numara_uq").on(t.tenantId, t.baglantiId, t.leadId),
+    // Çöpteki sohbet aynı kişi ve numarada yeni sohbeti engellemez.
+    uniqueIndex("sohbetler_kisi_numara_uq").on(t.tenantId, t.baglantiId, t.leadId).where(sql`${t.silindiTarihi} is null`),
     index("sohbetler_numara_son_idx").on(t.tenantId, t.baglantiId, t.sonMesajTarihi),
     index("sohbetler_son_idx").on(t.tenantId, t.sonMesajTarihi),
     index("sohbetler_surum_idx").on(t.tenantId, t.surum),
