@@ -165,7 +165,17 @@ async function indir(m: IndirilecekMedya, simdi: Date): Promise<keyof MedyaTurSo
     if (medyaTuruBelirsiz(m.mime) && mime.startsWith("image/") && !gorselImzasiUyuyor(mime, dosyaBasi(tam))) {
       throw new Ret(desteklenmeyenTurMetni(mime));
     }
-    const yazildi = medyaSahipYaz(m, sahip, { durum: "indirildi", neden: null, yol, mime, boyut: toplam, sha256: hex, indirmeTarihi: simdi, sonrakiDeneme: null });
+    const yazildi = medyaSahipYaz(m, sahip, {
+      durum: "indirildi",
+      neden: null,
+      yol,
+      mime,
+      boyut: toplam,
+      sha256: hex,
+      gorselImza: gorselImzasiUyuyor(mime, dosyaBasi(tam)),
+      indirmeTarihi: simdi,
+      sonrakiDeneme: null,
+    });
     if (!yazildi) yetimDosyayiSil(m, yol, tam);
     return yazildi ? "indirilen" : null;
   } catch (hata) {

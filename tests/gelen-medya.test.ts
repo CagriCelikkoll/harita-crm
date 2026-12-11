@@ -150,6 +150,38 @@ describe("işçi indirir", { timeout: 30_000 }, () => {
     expect((await medyaIste(m.id, "?indir=1")).headers.get("content-disposition")).toMatch(/^attachment;/);
   });
 
+  it("belge olarak inen JPEG/PNG/WebP imzası uyuyorsa görseldir; imza uymazsa ya da PDF ise yalnızca belge", async () => {
+    const { ctx, n, tel, leadId } = await alan("BelgeGorsel");
+    const jpeg = icerik(64, 1);
+    jpeg.set([0xff, 0xd8, 0xff]);
+    const png = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 0]);
+    const webp = new Uint8Array(12);
+    webp.set([0x52, 0x49, 0x46, 0x46, 0, 0, 0, 0, 0x57, 0x45, 0x42, 0x50]);
+    const html = new TextEncoder().encode("<html>degil</html>");
+    mockWhatsapp.medyalar.set("bg-jpg", { icerik: jpeg, mime: "image/jpeg" });
+    mockWhatsapp.medyalar.set("bg-png", { icerik: png, mime: "image/png" });
+    mockWhatsapp.medyalar.set("bg-webp", { icerik: webp, mime: "image/webp" });
+    mockWhatsapp.medyalar.set("bg-sahte", { icerik: html, mime: "image/jpeg" });
+    mockWhatsapp.medyalar.set("bg-pdf", { icerik: new TextEncoder().encode("%PDF-1.4"), mime: "application/pdf" });
+    bekleyenleriKapat();
+    await medyaGonder(n, tel, "document", { id: "bg-jpg", mime_type: "image/jpeg", filename: "gelen.jpg" });
+    await medyaGonder(n, tel, "document", { id: "bg-png", mime_type: "image/png", filename: "gelen.png" });
+    await medyaGonder(n, tel, "document", { id: "bg-webp", mime_type: "image/webp", filename: "gelen.webp" });
+    await medyaGonder(n, tel, "document", { id: "bg-sahte", mime_type: "image/jpeg", filename: "sahte.jpg" });
+    await medyaGonder(n, tel, "document", { id: "bg-pdf", mime_type: "application/pdf", filename: "tapu.pdf" });
+    await isciTuru({ parti: 30, whatsappAralikMs: 0 });
+    const ham = mesajlar(ctx, n, leadId);
+    expect(ham.map((m) => m.medya?.gorselImza)).toEqual([true, true, true, false, false]);
+    const dto = ham.map(servis.mesajDto);
+    expect(dto.map((m) => [m.yon, m.tur, m.medya?.dosyaAdi, m.medya?.durum, m.medya?.gorunum])).toEqual([
+      ["gelen", "document", "gelen.jpg", "indirildi", "gorsel"],
+      ["gelen", "document", "gelen.png", "indirildi", "gorsel"],
+      ["gelen", "document", "gelen.webp", "indirildi", "gorsel"],
+      ["gelen", "document", "sahte.jpg", "indirildi", "belge"],
+      ["gelen", "document", "tapu.pdf", "indirildi", "belge"],
+    ]);
+  });
+
   it("görsel diye bildirilen ama içeriği görsel olmayan dosya (ör. HTML) satır içi değil, indirme olarak sunulur", async () => {
     const { ctx, n, tel, leadId } = await alan("SahteGorsel");
     const html = new TextEncoder().encode("<html><script>alert(1)</script></html>");

@@ -1058,6 +1058,10 @@ const gelenKutusuTestleri: Record<keyof typeof gelenKutusu, () => void> = {
       gelenKutusu.gidenMesajYaz(A, { baglantiId: bWaBaglanti.id, leadId: bKisi.id, kaynak: "temsilci", tur: "text", metin: "x", wamid: null, teslimDurumu: null, ilkDurum: "acik" }),
     ).toThrow();
   },
+  gorselImzaKaydet: () => {
+    gelenKutusu.gorselImzaKaydet(A.tenantId, bMedya.id, true);
+    expect(gelenKutusu.medyaGetir(B, bMedya.id)?.gorselImza).toBe(bMedya.gorselImza);
+  },
   istemciMesajiBul: () => {
     expect(gelenKutusu.istemciMesajiBul(A, "B-istemci")).toBeNull();
     expect(gelenKutusu.istemciMesajiBul(B, "B-istemci")).not.toBeNull();

@@ -3,7 +3,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
-import type { MedyaDto, SohbetMesajiDto } from "@/lib/gelen-kutusu";
+import { belgeMedyaGorunumu, type MedyaDto, type SohbetMesajiDto } from "@/lib/gelen-kutusu";
 import {
   BASLANGIC,
   CIFT_DOKUNMA_OLCEGI,
@@ -86,11 +86,13 @@ describe("galeri", () => {
     mesaj("5", { tur: "document", medya: medya("e", { gorunum: "belge" }) }),
     mesaj("6", { tur: "text", metin: "merhaba" }),
     mesaj("7", { yon: "giden", medya: medya("f") }),
+    mesaj("8", { tur: "document", yon: "giden", medya: medya("g", { dosyaAdi: "prova.jpg" }) }),
+    mesaj("9", { tur: "document", yon: "gelen", medya: medya("h", { dosyaAdi: "gelen.webp" }) }),
   ];
 
-  it("yalnızca indirilmiş görseller; yükleniyor / alınamadı / belge atlanır; adresler değişmez", () => {
+  it("yalnızca indirilmiş görseller; imzalı belge görseli de girer; yükleniyor / alınamadı / belge atlanır", () => {
     const g = galeriOgeleri(mesajlar, { ad: "Ege Emlak", telefon: "+905321112233" });
-    expect(g.map((o) => o.medyaId)).toEqual(["a", "d", "f"]);
+    expect(g.map((o) => o.medyaId)).toEqual(["a", "d", "f", "g", "h"]);
     expect(g[0]).toMatchObject({ adres: "/api/medya/a", indirme: "/api/medya/a?indir=1", gonderen: "Ege Emlak", mesajId: "1" });
     expect(g[1].gonderen).toBe("Ayşe");
     expect(g[2].gonderen).toBe("Siz");
@@ -113,6 +115,18 @@ describe("galeri", () => {
   });
 });
 
+describe("belge olarak gelen görsel", () => {
+  it("indirilmiş JPEG, PNG ve WebP imzası uyuyorsa görsel; imza yoksa, inmemişse ya da PDF ise belge", () => {
+    for (const mime of ["image/jpeg", "image/png", "image/webp"]) {
+      expect(belgeMedyaGorunumu({ indirildi: true, mime, imzaUyuyor: true })).toBe("gorsel");
+    }
+    expect(belgeMedyaGorunumu({ indirildi: true, mime: "image/jpeg", imzaUyuyor: false })).toBe("belge");
+    expect(belgeMedyaGorunumu({ indirildi: false, mime: "image/png", imzaUyuyor: true })).toBe("belge");
+    expect(belgeMedyaGorunumu({ indirildi: true, mime: "application/pdf", imzaUyuyor: false })).toBe("belge");
+    expect(belgeMedyaGorunumu({ indirildi: true, mime: null, imzaUyuyor: false })).toBe("belge");
+  });
+});
+
 describe("bileşen (kaynak)", () => {
   const g = oku("src/app/(app)/gelen-kutusu/gorsel-goruntuleyici.tsx");
   const ekran_ = oku("src/app/(app)/gelen-kutusu/gelen-kutusu.tsx");
@@ -122,7 +136,7 @@ describe("bileşen (kaynak)", () => {
     expect(g).toContain("donus={props.donus}");
     expect(g).not.toContain("<dialog");
     const d = oku("src/components/arayuz/diyalog.tsx");
-    for (const s of ["export function ModalPencere", "d.showModal()", "tuzakHedefi(", "donus.current ?? acan.current", "<ModalPencere"]) expect(d).toContain(s);
+    for (const s of ["export function ModalPencere", "d.showModal()", "tuzakHedefi(", "donus.current ?? acan.current", "donus.current = props.donus", "onCancel", "<ModalPencere"]) expect(d).toContain(s);
     for (const etiket of ['aria-label="Fotoğrafı indir"', 'aria-label="Görüntüleyiciyi kapat"', 'aria-label="Önceki fotoğraf"', 'aria-label="Sonraki fotoğraf"', 'aria-label="Fotoğraf görüntüleyici"']) {
       expect(g).toContain(etiket);
     }

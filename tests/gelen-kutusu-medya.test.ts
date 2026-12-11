@@ -249,8 +249,8 @@ describe("gönderim", () => {
     const s = (await y.json()) as Sonuc;
     expect(mockWhatsapp.medyaYuklemeleri[0]).toMatchObject({ mime: "image/jpeg", dosyaAdi: "Baskı provası.jpg", boyut: JPEG.byteLength });
     expect(mockWhatsapp.medyaGonderimleri[0]).toMatchObject({ tur: "document", dosyaAdi: "Baskı provası.jpg", aciklama: "Prova" });
-    // Sohbette indirme bağlantısı (görüntüleyiciye girmez); diskteki dosya gönderilenin aynısı.
-    expect(s.mesaj).toMatchObject({ tur: "document", medya: { gorunum: "belge" } });
+    // İmzası JPEG olan belge sohbette görseldir (galeriye girer); diskteki dosya gönderilenin aynısı.
+    expect(s.mesaj).toMatchObject({ yon: "giden", tur: "document", medya: { gorunum: "gorsel", durum: "indirildi" } });
     expect(fs.readFileSync(medyaTamYolu(gk.medyaGetir(ctx, s.mesaj.medya!.id)!.yol!))).toEqual(Buffer.from(JPEG));
     expect((await medyaGonder(sohbetId, "kart.png", PNG, { belgeOlarak: "1" })).status).toBe(201);
     expect(mockWhatsapp.medyaGonderimleri[1]).toMatchObject({ tur: "document", dosyaAdi: "kart.png" });
@@ -269,6 +269,41 @@ describe("gönderim", () => {
     expect(lib.gidenMedyaOnKontrol("a.mp4", 100, { belgeOlarak: true })).toMatchObject({ tamam: true, tur: "video" });
     expect((await medyaGonder(sohbetId, "c.jpg", JPEG)).status).toBe(201);
     expect(mockWhatsapp.medyaGonderimleri.at(-1)).toMatchObject({ tur: "image" });
+  });
+
+  it("eski kayıtta imza bir kez diske bakılıp yazılır; sonraki mesajDto dosyaya bakmaz", async () => {
+    const { ctx, sohbetId } = await sohbet("MedyaImzaOnbellek");
+    const y = await medyaGonder(sohbetId, "eski.jpg", JPEG, { belgeOlarak: "1" });
+    const s = (await y.json()) as Sonuc;
+    const id = s.mesaj.medya!.id;
+    expect(gk.medyaGetir(ctx, id)!.gorselImza).toBe(true);
+    db.$client.prepare("update sohbet_medyalari set gorsel_imza = null where id = ?").run(id);
+    const satir = () => gk.mesajSatiriGetir(ctx, s.mesaj.id)!;
+    expect(servis.mesajDto(satir()).medya).toMatchObject({ gorunum: "gorsel" });
+    expect(gk.medyaGetir(ctx, id)!.gorselImza).toBe(true);
+    fs.writeFileSync(medyaTamYolu(gk.medyaGetir(ctx, id)!.yol!), Buffer.from("artik-gorsel-degil"));
+    expect(servis.mesajDto(satir()).medya).toMatchObject({ gorunum: "gorsel" });
+  });
+
+  it("eski kayıtta dosya okunamazsa imza yazılmaz (belge görünür); dosya dönünce okunup yazılır", async () => {
+    const { ctx, sohbetId } = await sohbet("MedyaImzaOkunamadi");
+    const y = await medyaGonder(sohbetId, "gecici.jpg", JPEG, { belgeOlarak: "1" });
+    const s = (await y.json()) as Sonuc;
+    const id = s.mesaj.medya!.id;
+    db.$client.prepare("update sohbet_medyalari set gorsel_imza = null where id = ?").run(id);
+    const tam = medyaTamYolu(gk.medyaGetir(ctx, id)!.yol!);
+    const satir = () => gk.mesajSatiriGetir(ctx, s.mesaj.id)!;
+    // Geçici okuma hatası: dosya yerinde yok.
+    fs.renameSync(tam, `${tam}.gecici`);
+    try {
+      expect(servis.mesajDto(satir()).medya).toMatchObject({ gorunum: "belge" });
+      expect(gk.medyaGetir(ctx, id)!.gorselImza).toBeNull();
+    } finally {
+      fs.renameSync(`${tam}.gecici`, tam);
+    }
+    // Dosya geri geldi: imza okunur, kaydedilir ve görsel olarak görünür.
+    expect(servis.mesajDto(satir()).medya).toMatchObject({ gorunum: "gorsel" });
+    expect(gk.medyaGetir(ctx, id)!.gorselImza).toBe(true);
   });
 });
 

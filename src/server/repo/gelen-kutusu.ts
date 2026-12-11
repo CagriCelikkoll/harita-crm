@@ -210,7 +210,16 @@ export type GidenMesajGirdisi = {
    * Gelen kutusundan gönderilen dosya (diske yazılmış ve doğrulanmış): aynı transaction'da sohbet_medyalari satırı
    * ("indirildi"; gelen medyayla aynı klasör, kota ve saklama süresi). metaMedyaId: Meta'ya yüklendiyse kimliği.
    */
-  medya?: { yol: string; mime: string; boyut: number; sha256: string; dosyaAdi: string; metaMedyaId: string | null } | null;
+  medya?: {
+    yol: string;
+    mime: string;
+    boyut: number;
+    sha256: string;
+    dosyaAdi: string;
+    metaMedyaId: string | null;
+    /** İçerik imzası görsel mi (mesajDto her seferinde diske bakmasın). */
+    gorselImza: boolean;
+  } | null;
 };
 
 /** İşletmenin gönderdiği mesaj (temsilci, kampanya …). Sohbetin durumunu değiştirmez; okunmamışı artırmaz. */
@@ -254,6 +263,7 @@ export function gidenMesajYaz(ctx: TenantContext, g: GidenMesajGirdisi, simdi = 
           sha256: g.medya.sha256,
           dosyaAdi: g.medya.dosyaAdi.slice(0, 255),
           yol: g.medya.yol,
+          gorselImza: g.medya.gorselImza,
           durum: "indirildi",
           indirmeTarihi: simdi,
           olusturmaTarihi: simdi,
@@ -266,6 +276,14 @@ export function gidenMesajYaz(ctx: TenantContext, g: GidenMesajGirdisi, simdi = 
       .run();
     return mesaj;
   });
+}
+
+/** Eski kaydın görsel imzası ilk okumada yazılır. Dolu satıra ve başka çalışma alanına dokunmaz; sürüm artmaz. */
+export function gorselImzaKaydet(tenantId: string, id: string, uyuyor: boolean): void {
+  db.update(sohbetMedyalari)
+    .set({ gorselImza: uyuyor })
+    .where(and(eq(sohbetMedyalari.tenantId, tenantId), eq(sohbetMedyalari.id, id), isNull(sohbetMedyalari.gorselImza)))
+    .run();
 }
 
 /** Aynı istemci kimliğiyle daha önce yazılmış mesaj (çift gönderim koruması). */

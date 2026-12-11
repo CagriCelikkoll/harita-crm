@@ -28,7 +28,9 @@ import {
   ACIKLAMA_AZAMI,
   ciplerCoz,
   MEDYA_KOTA_BAYT,
+  belgeMedyaGorunumu,
   medyaGonderimHataMetni,
+  medyaMimeSadelestir,
   MESAJ_SAYFA_BOYUTU,
   MESAJ_TUR_ADLARI,
   type GidenMedyaTuru,
@@ -72,6 +74,7 @@ import {
   degisenSohbetler,
   gelenKutusuSurumuGetir,
   gidenMesajYaz,
+  gorselImzaKaydet,
   gidenMesajSonucuYaz,
   istemciMesajiBul,
   mesajSatiriGetir,
@@ -104,7 +107,7 @@ import { GraphHatasi, whatsappApiIstemcisi } from "../whatsapp-api";
 import { GidenMedyaHatasi, gidenMedyaDogrula } from "./giden-medya";
 import { engelSorgusuOlustur, gunlukSinir, ticariIletiEksikleri } from "./ileti";
 import { medyaDto } from "./medya";
-import { medyaTamYolu, yeniMedyaYolu } from "./medya-dosyalari";
+import { dosyaBasi, gorselImzasiUyuyor, medyaTamYolu, yeniMedyaYolu } from "./medya-dosyalari";
 import { sablonlar, whatsappBaglantisiCoz, type SablonDto } from "./whatsapp-api";
 
 export class GelenKutusuHatasi extends Error {
@@ -143,6 +146,47 @@ function ozetDto(s: SohbetSatiri, etiketler: Map<string, string>): SohbetOzetiDt
   };
 }
 
+/** Dosyanın görsel imzası uyuyor mu; dosya okunamadıysa null (sonuç bilinmiyor). */
+function imzaUyuyorMu(yol: string, mime: string): boolean | null {
+  let bas: Uint8Array;
+  try {
+    bas = dosyaBasi(medyaTamYolu(yol));
+  } catch {
+    return null;
+  }
+  return gorselImzasiUyuyor(mime, bas);
+}
+
+/**
+ * Belge görselinin imzası. Kayıtta varsa diske bakılmaz. Eski kayıtta (null) bir kez okunur ve yazılır. Dosya
+ * okunamazsa (geçici disk hatası vb.) hiçbir şey yazılmaz, bu seferlik belge görünür; sonraki okumada yeniden denenir.
+ */
+function belgeImzasi(medya: NonNullable<SohbetMesajiSatiri["medya"]>): boolean {
+  if (medya.gorselImza !== null) return medya.gorselImza;
+  if (medya.durum !== "indirildi" || !medya.yol) return false;
+  const mime = medyaMimeSadelestir(medya.mime);
+  // Desteklenmeyen MIME dosyaya bakmadan kesin olarak görsel değildir.
+  const uyuyor = mime ? imzaUyuyorMu(medya.yol, mime) : false;
+  if (uyuyor === null) return false;
+  gorselImzaKaydet(medya.tenantId, medya.id, uyuyor);
+  return uyuyor;
+}
+
+/** Belge türünde görünüm içerik imzasına göre; diğer türlerde MIME beyaz listesindeki görünüm. */
+function medyaSatiriDto(tur: SohbetMesajiSatiri["tur"], medya: NonNullable<SohbetMesajiSatiri["medya"]>) {
+  const dto = medyaDto(medya);
+  if (tur !== "document") return dto;
+  const mime = medyaMimeSadelestir(medya.mime);
+  return {
+    ...dto,
+    gorunum: belgeMedyaGorunumu({
+      indirildi: medya.durum === "indirildi",
+      mime,
+      imzaUyuyor: medya.durum === "indirildi" && belgeImzasi(medya),
+    }),
+  };
+}
+
 export function mesajDto(m: SohbetMesajiSatiri): SohbetMesajiDto {
   return {
     id: m.id,
@@ -151,8 +195,8 @@ export function mesajDto(m: SohbetMesajiSatiri): SohbetMesajiDto {
     tur: m.tur,
     metin: m.metin,
     icerikSilindi: m.icerikSilindi,
-    // Belge olarak gönderilen fotoğraf sohbette de belge (indirme bağlantısı) görünür; görüntüleyiciye girmez.
-    medya: m.medya ? { ...medyaDto(m.medya), ...(m.tur === "document" ? { gorunum: "belge" as const } : {}) } : null,
+    // Belge olarak iletilen JPEG/PNG/WebP, imzası uyuyorsa satır içi görsel (galeriye girer); değilse indirme bağlantısı.
+    medya: m.medya ? medyaSatiriDto(m.tur, m.medya) : null,
     gonderen: m.gonderenAd,
     kampanyaId: m.kampanyaId,
     sablonGorseli: m.tur === "template" && m.kampanyaGorselId ? `/api/medya/${m.kampanyaGorselId}` : null,
@@ -847,7 +891,15 @@ export async function sohbetMedyasiGonder(
           ilkDurum: "acik",
           yanitWamid,
           ...iletimAlanlari(sonuc),
-          medya: { yol, mime: d.mime, boyut: g.bayt.byteLength, sha256, dosyaAdi: d.dosyaAdi, metaMedyaId: sonuc.metaMedyaId },
+          medya: {
+            yol,
+            mime: d.mime,
+            boyut: g.bayt.byteLength,
+            sha256,
+            dosyaAdi: d.dosyaAdi,
+            metaMedyaId: sonuc.metaMedyaId,
+            gorselImza: gorselImzasiUyuyor(d.mime, g.bayt),
+          },
         },
         simdi,
       ).id;

@@ -288,6 +288,13 @@
       "when": 1796472000000,
       "tag": "0040_yonetici_dusme_ilk_reklam",
       "breakpoints": true
+    },
+    {
+      "idx": 41,
+      "version": "6",
+      "when": 1796558400000,
+      "tag": "0041_medya_gorsel_imza",
+      "breakpoints": true
     }
   ]
 }

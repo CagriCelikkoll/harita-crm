@@ -65,8 +65,9 @@ import { GELEN_KUTUSU_TERCIH_ALANLARI, tarayiciDeposu, tercihAnahtari, tercihOku
 import { IYS_KAPALI_UYARISI } from "@/lib/mesajlasma";
 import { degiskenAnahtari, SABLON_KATEGORI_ADLARI, sablonMetni } from "@/lib/whatsapp-api";
 import type { Degisiklikler, GonderimSonucu, SohbetAyrintisi, SohbetListesi } from "@/server/servisler/gelen-kutusu";
+import { gonderilecekSonuclar, gonderimeGec } from "@/lib/gorsel-duzenleme";
 import { galeriOgeleri, yeniSekmeIstegi } from "@/lib/gorsel-goruntuleyici";
-import { belgeOlarakAlanlari, duzenlenmisAlanlar, EkDugmesi, ekGonder, EkSeridi, panoDosyalari, useEkler } from "./ekler";
+import { belgeOlarakAlanlari, duzenlenmisAlanlar, EkDugmesi, ekGonder, EkSeridi, kucukOnizleme, panoDosyalari, useEkler } from "./ekler";
 import { GorselDuzenleyici } from "./gorsel-duzenleyici";
 import { GorselGoruntuleyici } from "./gorsel-goruntuleyici";
 import { HazirCevapSecici } from "./hazir-cevap-secici";
@@ -1024,12 +1025,13 @@ function MedyaGosterimi({
     );
   }
   if (medya.gorunum === "gorsel") {
-    return (
+    const belge = tur === "document";
+    const gorsel = (
       <a
         href={adres}
         target="_blank"
         rel="noopener"
-        className="mb-1 block"
+        className={belge ? "block" : "mb-1 block"}
         title="Büyük boyutta aç"
         aria-label={`${ad}: büyük boyutta aç`}
         onClick={(e) => {
@@ -1041,6 +1043,19 @@ function MedyaGosterimi({
         {/* eslint-disable-next-line @next/next/no-img-element -- oturumlu API'den gelen dosya; next/image optimizasyonu kullanılmaz */}
         <img src={adres} alt={ad} loading="lazy" className="max-h-72 max-w-full rounded-md" />
       </a>
+    );
+    if (!belge) return gorsel;
+    return (
+      <div className="mb-1 flex flex-col items-start gap-1">
+        {gorsel}
+        <span className="flex flex-wrap items-center gap-2">
+          <span className="rounded-md bg-segment px-1.5 py-0.5 text-xs font-medium text-metin-ikincil">Belge</span>
+          <a href={`${adres}?indir=1`} className="text-xs font-medium text-ana-koyu underline" download>
+            {medya.dosyaAdi ?? "Belgeyi indir"}
+            {medya.boyut !== null && <span className="whitespace-nowrap"> ({boyutYaz(medya.boyut)})</span>}
+          </a>
+        </span>
+      </div>
     );
   }
   const indirme = (
@@ -1326,10 +1341,13 @@ function YazmaAlani(props: {
   const duzenlenecekler = ek.ekler.filter((e) => e.duzenlenecek);
   const formRef = useRef<HTMLFormElement>(null);
   const duzenlemedenSonraGonder = useRef(false);
+  const guncellenenSayisi = useRef(0);
   useEffect(() => {
     if (!duzenlemedenSonraGonder.current || ek.ekler.some((e) => e.duzenlenecek)) return;
+    const gonder = gonderimeGec(guncellenenSayisi.current, ek.ekler.length);
     duzenlemedenSonraGonder.current = false;
-    formRef.current?.requestSubmit();
+    guncellenenSayisi.current = 0;
+    if (gonder) formRef.current?.requestSubmit();
   }, [ek.ekler]);
 
   // Yanıtla seçilince yazma alanına odaklan.
@@ -1504,12 +1522,21 @@ ${m}` : v.metin));
           aciklamaAzami={ACIKLAMA_AZAMI}
           onAciklama={setMetin}
           onGonder={(sonuclar) => {
-            for (const s_ of sonuclar) ek.guncelle(s_.kimlik, { ...duzenlenmisAlanlar(s_.dosya), onizleme: URL.createObjectURL(s_.dosya) });
-            duzenlemedenSonraGonder.current = true;
+            const gecerli = gonderilecekSonuclar(sonuclar, ek.ref.current.map((e) => e.kimlik));
+            for (const s_ of gecerli) {
+              ek.guncelle(s_.kimlik, duzenlenmisAlanlar(s_.dosya));
+              void kucukOnizleme(s_.dosya).then((url) => {
+                if (url) ek.guncelle(s_.kimlik, { onizleme: url });
+              });
+            }
+            guncellenenSayisi.current = gecerli.length;
+            duzenlemedenSonraGonder.current = gecerli.length > 0;
           }}
           onBelgeOlarak={() => {
-            for (const e of duzenlenecekler) ek.guncelle(e.kimlik, belgeOlarakAlanlari(e.dosya));
-            duzenlemedenSonraGonder.current = true;
+            const liste = ek.ref.current.filter((e) => e.duzenlenecek);
+            for (const e of liste) ek.guncelle(e.kimlik, belgeOlarakAlanlari(e.dosya));
+            guncellenenSayisi.current = liste.length;
+            duzenlemedenSonraGonder.current = liste.length > 0;
           }}
           onIptal={() => {
             for (const e of duzenlenecekler) ek.kaldir(e.kimlik);

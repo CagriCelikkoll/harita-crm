@@ -403,7 +403,7 @@ describe("sohbet silme", () => {
       wamid: "wamid.SIL-BELGE",
       teslimDurumu: "delivered",
       ilkDurum: "acik",
-      medya: { yol, mime: "application/pdf", boyut: 15, sha256: "a".repeat(64), dosyaAdi: "fiyat.pdf", metaMedyaId: "m1" },
+      medya: { yol, mime: "application/pdf", boyut: 15, sha256: "a".repeat(64), dosyaAdi: "fiyat.pdf", metaMedyaId: "m1", gorselImza: false },
     });
     gk.notEkle(a.ctx, id, "Pazartesi aranacak");
     return { ...a, k, id, yol, kampanya };

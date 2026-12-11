@@ -71,6 +71,17 @@ export function alintiEtiketi(yon: MesajYonu | null | undefined, kisi: { ad?: st
 /** Gösterim biçimi: görseller satır içi, ses ve video oynatıcıyla (dosya olarak iner), belge indirme bağlantısıyla. */
 export type MedyaGorunumu = "gorsel" | "ses" | "video" | "belge";
 
+const BELGE_GORSEL_MIME = new Set(["image/jpeg", "image/png", "image/webp"]);
+
+/**
+ * Belge olarak iletilen dosyanın sohbet görünümü (gelen ya da giden). İndirilmiş ve içerik imzası JPEG, PNG ya da
+ * WebP ise satır içi görsel; değilse yalnızca indirme bağlantısı (belge).
+ */
+export function belgeMedyaGorunumu(girdi: { indirildi: boolean; mime: string | null; imzaUyuyor: boolean }): MedyaGorunumu {
+  if (girdi.indirildi && girdi.mime !== null && BELGE_GORSEL_MIME.has(girdi.mime) && girdi.imzaUyuyor) return "gorsel";
+  return "belge";
+}
+
 /**
  * MIME beyaz listesi (Content-Type bu listeden verilir, dosyanın içeriğinden değil). SVG, HTML ve betik içerebilecek
  * hiçbir tür yoktur. Görsel türleri belge olarak gönderilse de görsel olarak gösterilir.

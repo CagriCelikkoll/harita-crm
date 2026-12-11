@@ -9,10 +9,11 @@
 //    (görsel türü ve 5 MB sınırı, geri al, 24 saat penceresi sunucuda).
 //  - Düzenlemeden gönder: düzenlemeler uygulanmadan yine JPEG'e çevrilir (konum bilgisi gitmez).
 //  - Belge olarak gönder: dönüştürme yok; orijinal dosya belge olarak gider (belge kuralları, 20 MB).
-//  - İptal / Esc: fotoğraflar yazma alanından çıkarılır.
+//  - İptal / Esc: yazı alanı odaklıyken Esc yalnızca yazıdan çıkar. İşlem sürerken kapanmaz. Kaydedilmemiş düzenleme
+//    ya da birden çok fotoğraf varsa onay sorulur; düzenleme yoksa fotoğraflar yazma alanından çıkarılır.
 // Hesaplar lib/gorsel-duzenleme'dedir (koordinat dönüşümü, kırpma, çıktı boyutu).
-import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
-import { ModalPencere } from "@/components/arayuz/diyalog";
+import { useEffect, useLayoutEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
+import { Diyalog, ModalPencere } from "@/components/arayuz/diyalog";
 import { Dugme } from "@/components/arayuz/dugme";
 import { Simge } from "@/components/arayuz/simge";
 import {
@@ -29,7 +30,10 @@ import {
   donmeMatrisi,
   donmusBoyut,
   dondur,
+  duzenlenmedi,
+  gonderilecekSonuclar,
   gorunumdenKaynaga,
+  kapatmaKarari,
   icinde,
   kirpmaSurukle,
   oranliKirpma,
@@ -45,18 +49,15 @@ import type { Ek } from "./ekler";
 
 type Arac = "kirp" | "kalem" | "yazi" | null;
 type Kayit = { durum: DuzenlemeDurumu; gecmis: DuzenlemeDurumu[] };
-type Gorsel = { img: HTMLImageElement; boyut: Boyut };
+type Gorsel = { bitmap: ImageBitmap; boyut: Boyut };
 
 const ARAC_DUGMESI = "flex min-h-11 min-w-11 flex-col items-center justify-center gap-0.5 rounded-lg px-2 text-xs text-white hover:bg-white/10 aria-pressed:bg-white/20 disabled:opacity-40";
 const TAM: (b: Boyut) => Dikdortgen = (b) => ({ x: 0, y: 0, w: b.w, h: b.h });
 
-/** Blob adresindeki fotoğrafı açar (tarayıcı EXIF yönünü uygular: boyutlar dik haldedir). */
-async function gorselYukle(adres: string): Promise<Gorsel> {
-  const img = new Image();
-  img.decoding = "async";
-  img.src = adres;
-  await img.decode();
-  return { img, boyut: { w: img.naturalWidth, h: img.naturalHeight } };
+/** Dosyayı tam çözünürlükte açar (EXIF yönü uygulanır: boyutlar dik haldedir). Çağıran bitmap.close() ile bırakır. */
+async function bitmapAc(dosya: Blob): Promise<Gorsel> {
+  const bitmap = await createImageBitmap(dosya, { imageOrientation: "from-image" });
+  return { bitmap, boyut: { w: bitmap.width, h: bitmap.height } };
 }
 
 /**
@@ -70,7 +71,7 @@ function ciz(ctx: CanvasRenderingContext2D, g: Gorsel, d: DuzenlemeDurumu, alan:
   ctx.setTransform(k, 0, 0, k, -alan.x * k, -alan.y * k);
   ctx.transform(...donmeMatrisi(g.boyut, d.ceyrek));
   ctx.imageSmoothingQuality = "high";
-  ctx.drawImage(g.img, 0, 0, g.boyut.w, g.boyut.h);
+  ctx.drawImage(g.bitmap, 0, 0, g.boyut.w, g.boyut.h);
   ctx.lineCap = "round";
   ctx.lineJoin = "round";
   for (const c of ekCizgi ? [...d.cizgiler, ekCizgi] : d.cizgiler) {
@@ -131,7 +132,6 @@ export function GorselDuzenleyici(props: {
   const [seciliKimlik, setSeciliKimlik] = useState(ekler[0]?.kimlik ?? "");
   const secili = ekler.find((e) => e.kimlik === seciliKimlik) ?? ekler[0];
   const [kayitlar, setKayitlar] = useState<Record<string, Kayit>>({});
-  const [gorseller, setGorseller] = useState<Record<string, Gorsel | "hata">>({});
   const [arac, setArac] = useState<Arac>(null);
   const [oran, setOran] = useState<number | null>(null);
   const [renk, setRenk] = useState<string>(KALEM_RENKLERI[2]);
@@ -139,28 +139,47 @@ export function GorselDuzenleyici(props: {
   const [seciliYazi, setSeciliYazi] = useState<string | null>(null);
   const [canliCizgi, setCanliCizgi] = useState<Cizgi | null>(null);
   const [isleniyor, setIsleniyor] = useState(false);
+  const isleniyorRef = useRef(false);
   const [hata, setHata] = useState<string | null>(null);
+  const [onayAcik, setOnayAcik] = useState(false);
   const yaziGirdisi = useRef<HTMLInputElement>(null);
-
-  // Fotoğraflar bir kez açılır (blob adresi ekte durur). Üst bileşen her çizimde yeni dizi verir: anahtar kimliklerdir.
-  const acilan = useRef(new Set<string>());
   const ekRef = useRef(ekler);
   useEffect(() => {
     ekRef.current = ekler;
   });
-  const ekAnahtari = ekler.map((e) => e.kimlik).join(",");
-  useEffect(() => {
-    for (const e of ekRef.current) {
-      if (!e.onizleme || acilan.current.has(e.kimlik)) continue;
-      acilan.current.add(e.kimlik);
-      gorselYukle(e.onizleme).then(
-        (g) => setGorseller((o) => ({ ...o, [e.kimlik]: g })),
-        () => setGorseller((o) => ({ ...o, [e.kimlik]: "hata" })),
-      );
-    }
-  }, [ekAnahtari]);
 
-  const gorsel = secili ? gorseller[secili.kimlik] : undefined;
+  // Yalnızca seçili fotoğraf tam çözünürlükte açık kalır; seçim değişince ya da kapanınca bir önceki bırakılır.
+  const seciliId = secili?.kimlik ?? "";
+  const seciliDosya = secili?.dosya ?? null;
+  const [gorsel, setGorsel] = useState<Gorsel | "hata" | undefined>(undefined);
+  const [gorselKimlik, setGorselKimlik] = useState(seciliId);
+  const bitmapRef = useRef<ImageBitmap | null>(null);
+  if (gorselKimlik !== seciliId) {
+    setGorselKimlik(seciliId);
+    setGorsel(undefined);
+  }
+  useLayoutEffect(() => {
+    if (!seciliDosya) return;
+    let iptal = false;
+    bitmapAc(seciliDosya).then(
+      (g) => {
+        if (iptal) {
+          g.bitmap.close();
+          return;
+        }
+        bitmapRef.current = g.bitmap;
+        setGorsel(g);
+      },
+      () => {
+        if (!iptal) setGorsel("hata");
+      },
+    );
+    return () => {
+      iptal = true;
+      bitmapRef.current?.close();
+      bitmapRef.current = null;
+    };
+  }, [seciliId, seciliDosya]);
   const g = gorsel && gorsel !== "hata" ? gorsel : null;
   const kayit = (secili && kayitlar[secili.kimlik]) || { durum: BOS_DURUM, gecmis: [] };
   const d = kayit.durum;
@@ -306,35 +325,77 @@ export function GorselDuzenleyici(props: {
   const yazi = d.yazilar.find((y) => y.kimlik === seciliYazi) ?? null;
 
   const bitir = async (duzenlemeli: boolean) => {
+    if (isleniyorRef.current) return;
+    isleniyorRef.current = true;
     setIsleniyor(true);
     setHata(null);
     try {
-      const sonuclar = [];
+      const sonuclar: { kimlik: string; dosya: File }[] = [];
       for (const e of ekler) {
-        const gg = gorseller[e.kimlik];
-        const acik = gg && gg !== "hata" ? gg : await gorselYukle(e.onizleme ?? "");
-        const durum = duzenlemeli ? (kayitlar[e.kimlik]?.durum ?? BOS_DURUM) : BOS_DURUM;
-        sonuclar.push({ kimlik: e.kimlik, dosya: await jpegeCevir(acik, durum, e.dosya.name || "fotograf") });
+        if (!ekRef.current.some((x) => x.kimlik === e.kimlik)) continue;
+        let acik: Gorsel | null = null;
+        try {
+          acik = await bitmapAc(e.dosya);
+          const durum = duzenlemeli ? (kayitlar[e.kimlik]?.durum ?? BOS_DURUM) : BOS_DURUM;
+          sonuclar.push({ kimlik: e.kimlik, dosya: await jpegeCevir(acik, durum, e.dosya.name || "fotograf") });
+        } finally {
+          acik?.bitmap.close();
+        }
       }
-      props.onGonder(sonuclar);
+      const gecerli = gonderilecekSonuclar(sonuclar, ekRef.current.map((e) => e.kimlik));
+      if (gecerli.length === 0) {
+        isleniyorRef.current = false;
+        setIsleniyor(false);
+        return;
+      }
+      props.onGonder(gecerli);
+      if (gecerli.length < ekler.length) {
+        isleniyorRef.current = false;
+        setIsleniyor(false);
+      }
     } catch {
+      isleniyorRef.current = false;
       setHata("Fotoğraf işlenemedi. Belge olarak gönderebilir ya da fotoğrafı kaldırabilirsiniz.");
       setIsleniyor(false);
     }
   };
 
-  const acilamayan = ekler.some((e) => gorseller[e.kimlik] === "hata");
+  const duzenlemeVar = Object.values(kayitlar).some((k) => !duzenlenmedi(k.durum));
+  const kapat = (neden: "esc" | "iptal" | "arka-plan") => {
+    if (onayAcik) return;
+    const karar = kapatmaKarari({
+      isleniyor: isleniyorRef.current,
+      yaziOdakta: neden === "esc" && yaziGirdisi.current !== null && document.activeElement === yaziGirdisi.current,
+      fotoSayisi: ekler.length,
+      duzenlemeVar,
+    });
+    if (karar === "engelle" || karar === "yazi") {
+      if (karar === "yazi") setSeciliYazi(null);
+      return;
+    }
+    if (karar === "onay") {
+      setOnayAcik(true);
+      return;
+    }
+    props.onIptal();
+  };
+
+  const acilamayan = gorsel === "hata";
   const sira = secili ? ekler.indexOf(secili) : 0;
   const kc = arac === "kirp" && goster.w > 0 ? goster.w / gorunum.w : 0;
   return (
     <ModalPencere
       acik
-      onKapat={props.onIptal}
+      onKapat={() => {
+        // Silme yok. Chrome cancel'sız Esc buraya düşse de fotoğraf çıkmaz; karar onKapanisIstegi'dedir.
+        // Silme yalnızca onaydaki Sil ya da İptal düğmesinin kapat() yoluyladır.
+      }}
+      onKapanisIstegi={(neden) => kapat(neden)}
       aria-label="Fotoğrafı düzenle"
       className="fixed inset-0 m-0 h-dvh max-h-none w-screen max-w-none flex-col overflow-hidden bg-neutral-900 p-0 text-white backdrop:bg-black/80 open:flex"
     >
       <header className="flex items-center gap-2 px-3 py-2 pt-[max(0.5rem,env(safe-area-inset-top))]">
-        <button type="button" className={ARAC_DUGMESI} aria-label="İptal: fotoğrafları çıkar" title="İptal (Esc)" onClick={props.onIptal} disabled={isleniyor}>
+        <button type="button" className={ARAC_DUGMESI} aria-label="İptal: fotoğrafları çıkar" title="İptal (Esc)" onClick={() => kapat("iptal")} disabled={isleniyor}>
           <Simge ad="kapat" boyut={20} />
         </button>
         <h2 className="min-w-0 flex-1 truncate text-sm font-semibold">
@@ -483,6 +544,7 @@ export function GorselDuzenleyici(props: {
                 className="block size-14 overflow-hidden rounded-md border-2 border-transparent aria-[current=true]:border-white"
                 aria-label={`Fotoğraf ${i + 1}`}
                 aria-current={e.kimlik === secili?.kimlik}
+                disabled={isleniyor}
                 onClick={() => {
                   setSeciliYazi(null);
                   setCanliCizgi(null);
@@ -524,6 +586,29 @@ export function GorselDuzenleyici(props: {
           </Dugme>
         </div>
       </footer>
+      <Diyalog
+        acik={onayAcik}
+        onKapat={() => setOnayAcik(false)}
+        baslik="Fotoğraflar ve düzenlemeler silinsin mi?"
+        eylemler={
+          <>
+            <Dugme tur="metin" onClick={() => setOnayAcik(false)}>
+              Vazgeç
+            </Dugme>
+            <Dugme
+              tur="tehlike"
+              onClick={() => {
+                setOnayAcik(false);
+                props.onIptal();
+              }}
+            >
+              Sil
+            </Dugme>
+          </>
+        }
+      >
+        Eklenen fotoğraflar yazma alanından çıkar.
+      </Diyalog>
     </ModalPencere>
   );
 }

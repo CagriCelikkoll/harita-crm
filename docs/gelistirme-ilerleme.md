@@ -89,3 +89,24 @@ Aşama 2 tamam.
 Elle denenmesi gerekenler (testler DOM'suz; canvas JPEG kodlaması node'da çalışmaz): telefonda kırpma tutamaçları, kalem,
 yazı sürükleme, iPhone fotoğrafının yönü (EXIF), çıktı boyutu. Belge olarak gönderilen fotoğrafın Meta'da teslimi
 (görsel MIME'lı belge) gerçek numarada doğrulanmalı.
+
+## İnceleme: görüntüleyici ve düzenleyici
+
+Kod değişikliği; commit yok, paket kurulmadı. Veritabanı dosyaları açılmadı.
+
+- [x] Esc: dialog `cancel` yakalanır. Yazı alanı odaklıyken yalnızca yazıdan çıkılır. İşlem sürerken Esc ve kapatma yok.
+  Kaydedilmemiş düzenleme ya da birden çok fotoğraf varsa uygulama içi onay ("Fotoğraflar ve düzenlemeler silinsin mi?");
+  `confirm()` yok. Düzenleme yoksa (tek fotoğraf) doğrudan kapanır.
+- [x] Bitince ekler kalkmışsa `onGonder` çağrılmaz. `duzenlemedenSonraGonder` yalnızca en az bir ek güncellendiyse dolar.
+  Ek yoksa `requestSubmit` yok (açıklama ayrı metin gitmez).
+- [x] Düzenleyicide yalnız seçili fotoğraf tam çözünürlükte (`ImageBitmap`); seçim değişince `close()`. Şerit ve ek
+  önizlemesi en fazla 200 px. Gönderirken fotoğraflar sırayla açılıp JPEG'e çevrilir, her biri hemen bırakılır.
+- [x] Belge olarak inen ya da giden, indirilmiş JPEG/PNG/WebP (içerik imzası uyuyorsa) sohbette görsel ve galeride;
+  yanında "Belge" ve indirme. İmza görsel değilse yalnızca indirme.
+- [x] `ModalPencere` odak dönüşü `props.donus` değişince güncellenir.
+
+## Doğrulama
+
+- [x] `npm run test`: 88 dosya geçti, 1 atlandı; 1141 test geçti, 7 atlandı.
+- [x] `npm run lint`: hata yok.
+- [x] `npm run typecheck`: geçti.

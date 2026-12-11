@@ -151,7 +151,7 @@ function surumArtir(tenantId: string, mesajIdler: string[]) {
 }
 
 export type MedyaGuncellemesi = Partial<
-  Pick<SohbetMedyasi, "durum" | "neden" | "deneme" | "sonrakiDeneme" | "mime" | "boyut" | "sha256" | "yol" | "indirmeTarihi">
+  Pick<SohbetMedyasi, "durum" | "neden" | "deneme" | "sonrakiDeneme" | "mime" | "boyut" | "sha256" | "yol" | "indirmeTarihi" | "gorselImza">
 >;
 
 /**

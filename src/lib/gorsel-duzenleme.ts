@@ -198,3 +198,31 @@ export const icinde = (p: Nokta, r: Dikdortgen) => p.x >= r.x && p.x <= r.x + r.
 
 /** Hiç düzenleme yapılmadı mı (yalnızca dönüştürülecek). */
 export const duzenlenmedi = (d: DuzenlemeDurumu) => d.ceyrek === 0 && d.kirpma === null && !d.cizgiler.length && !d.yazilar.some((y) => y.metin.trim());
+
+/** Küçük resim ve ek şeridi: uzun kenar en fazla bu kadar (tam boyutlu blob tutulmaz). */
+export const ONIZLEME_UZUN_KENAR = 200;
+
+export type KapatmaKarari = "engelle" | "yazi" | "onay" | "kapat";
+
+/**
+ * Düzenleyiciden çıkış. İşlem sürerken kapanmaz. Yazı alanı odaklıyken Esc yalnızca yazıdan çıkar.
+ * Kaydedilmemiş düzenleme ya da birden çok fotoğraf varsa onay; düzenleme yoksa (tek fotoğraf) doğrudan kapanır.
+ */
+export function kapatmaKarari(girdi: { isleniyor: boolean; yaziOdakta: boolean; fotoSayisi: number; duzenlemeVar: boolean }): KapatmaKarari {
+  if (girdi.isleniyor) return "engelle";
+  if (girdi.yaziOdakta) return "yazi";
+  if (girdi.duzenlemeVar || girdi.fotoSayisi > 1) return "onay";
+  return "kapat";
+}
+
+/** Gönderim bitince hâlâ duran ekler. Kaldırılanların sonucu çağırana gitmez. */
+export function gonderilecekSonuclar<T extends { kimlik: string }>(sonuclar: readonly T[], kalanKimlikler: readonly string[]): T[] {
+  const kalan = new Set(kalanKimlikler);
+  return sonuclar.filter((s) => kalan.has(s.kimlik));
+}
+
+/**
+ * Düzenleyici kapanınca form gönderilsin mi. Hiç ek güncellenmediyse ya da ek kalmadıysa hayır
+ * (açıklama ayrı metin mesajı olarak gitmesin).
+ */
+export const gonderimeGec = (guncellenen: number, kalanEk: number) => guncellenen > 0 && kalanEk > 0;

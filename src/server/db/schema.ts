@@ -1006,6 +1006,8 @@ export const sohbetMedyalari = sqliteTable(
     metaSha256: text("meta_sha256"),
     dosyaAdi: text("dosya_adi"),
     yol: text("yol"),
+    // 0041: indirilen içeriğin JPEG/PNG/WebP imzası. null = henüz bakılmadı (eski kayıt; ilk okumada doldurulur).
+    gorselImza: integer("gorsel_imza", { mode: "boolean" }),
     durum: text("durum", { enum: MEDYA_DURUMLARI }).notNull().default("bekliyor"),
     neden: text("neden"),
     deneme: integer("deneme").notNull().default(0),

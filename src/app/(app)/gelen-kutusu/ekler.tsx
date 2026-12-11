@@ -21,6 +21,7 @@ import {
   uzantiTuru,
   type GidenMedyaTuru,
 } from "@/lib/gelen-kutusu";
+import { ONIZLEME_UZUN_KENAR, ciktiBoyutu } from "@/lib/gorsel-duzenleme";
 import type { GonderimSonucu } from "@/server/servisler/gelen-kutusu";
 
 export type Ek = {
@@ -54,13 +55,13 @@ const fotografMi = (dosya: File) => uzantiTuru(dosya.name || "dosya")?.tur === "
 export function ekOlustur(dosya: File, secenek: { belge?: boolean } = {}): Ek {
   const ortak = { kimlik: yeniKimlik(), istemciKimligi: yeniKimlik(), dosya, durum: "hazir" as const, ilerleme: 0, hata: null };
   if (fotografMi(dosya)) {
-    if (secenek.belge) return { ...ortak, ...belgeOlarakAlanlari(dosya), onizleme: URL.createObjectURL(dosya) };
+    if (secenek.belge) return { ...ortak, ...belgeOlarakAlanlari(dosya), onizleme: null };
     const bos = dosya.size <= 0 ? "Dosya boş." : null;
     const buyuk =
       dosya.size > DUZENLEME_GIRDI_AZAMI
         ? `Fotoğraf düzenlemek için çok büyük (en fazla ${DUZENLEME_GIRDI_AZAMI / 1024 / 1024} MB). Belge olarak gönderebilirsiniz.`
         : null;
-    return { ...ortak, tur: "image", onizleme: URL.createObjectURL(dosya), onHata: bos ?? buyuk, duzenlenecek: !bos && !buyuk };
+    return { ...ortak, tur: "image", onizleme: null, onHata: bos ?? buyuk, duzenlenecek: !bos && !buyuk };
   }
   const k = gidenMedyaOnKontrol(dosya.name || "dosya", dosya.size);
   const tur = k.tamam ? k.tur : null;
@@ -126,6 +127,56 @@ export function ekGonder(sohbetId: string, ek: Ek, ilerleme: (oran: number) => v
   });
 }
 
+/** Önizlemeler aynı anda değil, bu kuyrukta teker teker üretilir (bir bitmap bitmeden diğeri açılmaz). */
+let onizlemeKuyrugu: Promise<unknown> = Promise.resolve();
+
+/** İşleri sırayla çalıştırır; biri bitmeden diğeri başlamaz. Kuyruk hata yüzünden kırılmaz. */
+export function onizlemeSirasi<T>(is: () => Promise<T>): Promise<T> {
+  const sonuc = onizlemeKuyrugu.then(is, is);
+  onizlemeKuyrugu = sonuc.then(
+    () => undefined,
+    () => undefined,
+  );
+  return sonuc;
+}
+
+/**
+ * Şerit için küçük JPEG önizleme (uzun kenar ≤ ONIZLEME_UZUN_KENAR). Tam boyutlu dosya blob'u açılmaz.
+ * Aynı anda tek bitmap; bitince hemen bırakılır. Üretilemezse null.
+ */
+export async function kucukOnizleme(dosya: Blob): Promise<string | null> {
+  return onizlemeSirasi(() => kucukOnizlemeUret(dosya));
+}
+
+async function kucukOnizlemeUret(dosya: Blob): Promise<string | null> {
+  if (typeof createImageBitmap !== "function" || typeof document === "undefined") return null;
+  let bitmap: ImageBitmap | null = null;
+  try {
+    bitmap = await createImageBitmap(dosya, { imageOrientation: "from-image" });
+    const boyut = ciktiBoyutu({ w: bitmap.width, h: bitmap.height }, ONIZLEME_UZUN_KENAR);
+    const canvas = document.createElement("canvas");
+    canvas.width = boyut.w;
+    canvas.height = boyut.h;
+    const ctx = canvas.getContext("2d");
+    if (!ctx) return null;
+    ctx.fillStyle = "#ffffff";
+    ctx.fillRect(0, 0, boyut.w, boyut.h);
+    ctx.drawImage(bitmap, 0, 0, boyut.w, boyut.h);
+    const blob = await new Promise<Blob | null>((coz) => canvas.toBlob(coz, "image/jpeg", 0.8));
+    return blob ? URL.createObjectURL(blob) : null;
+  } catch {
+    return null;
+  } finally {
+    bitmap?.close();
+  }
+}
+
+/** Ek listede yoksa yeni önizleme adresi bırakılır (setEkler güncelleyicisi bunu döner). */
+export function kaldirilmisOnizleme(kimlikler: readonly string[], kimlik: string, url: string | null): string | null {
+  if (!url) return null;
+  return kimlikler.includes(kimlik) ? null : url;
+}
+
 /** Ek listesi: ekleme (en fazla EK_AZAMI), kaldırma, güncelleme; önizleme adresleri bırakılır. */
 export function useEkler(uyari: (metin: string) => void) {
   const [ekler, setEkler] = useState<Ek[]>([]);
@@ -140,7 +191,26 @@ export function useEkler(uyari: (metin: string) => void) {
     const yer = EK_AZAMI - ref.current.length;
     if (yer <= 0) return uyari(`En fazla ${EK_AZAMI} dosya eklenebilir.`);
     if (dosyalar.length > yer) uyari(`En fazla ${EK_AZAMI} dosya eklenebilir; ilk ${yer} dosya eklendi.`);
-    setEkler((o) => [...o, ...dosyalar.slice(0, yer).map((d) => ekOlustur(d, secenek))]);
+    const yeni = dosyalar.slice(0, yer).map((d) => ekOlustur(d, secenek));
+    setEkler((o) => [...o, ...yeni]);
+    for (const e of yeni) {
+      if (e.onHata || !fotografMi(e.dosya)) continue;
+      void kucukOnizleme(e.dosya).then((url) => {
+        if (!url) return;
+        setEkler((o) => {
+          const birak = kaldirilmisOnizleme(o.map((x) => x.kimlik), e.kimlik, url);
+          if (birak) {
+            URL.revokeObjectURL(birak);
+            return o;
+          }
+          return o.map((x) => {
+            if (x.kimlik !== e.kimlik) return x;
+            if (x.onizleme && x.onizleme !== url) URL.revokeObjectURL(x.onizleme);
+            return { ...x, onizleme: url };
+          });
+        });
+      });
+    }
   };
   const kaldir = (kimlik: string) =>
     setEkler((o) => {
@@ -149,14 +219,23 @@ export function useEkler(uyari: (metin: string) => void) {
       return o.filter((x) => x.kimlik !== kimlik);
     });
   const guncelle = (kimlik: string, d: Partial<Ek>) =>
-    setEkler((o) =>
-      o.map((x) => {
+    setEkler((o) => {
+      const birak = kaldirilmisOnizleme(
+        o.map((x) => x.kimlik),
+        kimlik,
+        d.onizleme ?? null,
+      );
+      if (birak) {
+        URL.revokeObjectURL(birak);
+        return o;
+      }
+      return o.map((x) => {
         if (x.kimlik !== kimlik) return x;
         // Önizleme değişiyorsa (düzenlenmiş dosya) eskisi bırakılır.
         if (d.onizleme !== undefined && x.onizleme && x.onizleme !== d.onizleme) URL.revokeObjectURL(x.onizleme);
         return { ...x, ...d };
-      }),
-    );
+      });
+    });
   return { ekler, ref, ekle, kaldir, guncelle };
 }
 

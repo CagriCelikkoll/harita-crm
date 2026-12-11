@@ -162,7 +162,7 @@ describe("Faz 2: ortak bileşenler", () => {
 
   it("Diyalog: tek bileşen; aria-modal, showModal (Esc), arka plan tıklaması, odak tuzağı, odak geri döner", async () => {
     const d = oku("src/components/arayuz/diyalog.tsx");
-    for (const s of ['aria-modal="true"', "d.showModal()", "onClick={pencereDisinaTiklaninca}", "tuzakHedefi(", ".focus?.()"]) expect(d).toContain(s);
+    for (const s of ['aria-modal="true"', "d.showModal()", "pencereDisinaTiklaninca", "tuzakHedefi(", ".focus?.()"]) expect(d).toContain(s);
     const { tuzakHedefi } = await import("@/components/arayuz/diyalog");
     expect(tuzakHedefi(["a", "b", "c"], "c", false)).toBe("a");
     expect(tuzakHedefi(["a", "b", "c"], "a", true)).toBe("c");
@@ -197,13 +197,104 @@ describe("Faz 2: ortak bileşenler", () => {
 
   it("Diyalog: tek bileşen; aria-modal, showModal (Esc), arka plan tıklaması, odak tuzağı, odak geri döner", async () => {
     const d = oku("src/components/arayuz/diyalog.tsx");
-    for (const s of ['aria-modal="true"', "d.showModal()", "onClick={pencereDisinaTiklaninca}", "tuzakHedefi(", ".focus?.()"]) expect(d).toContain(s);
+    for (const s of ['aria-modal="true"', "d.showModal()", "pencereDisinaTiklaninca", "tuzakHedefi(", ".focus?.()"]) expect(d).toContain(s);
     const { tuzakHedefi } = await import("@/components/arayuz/diyalog");
     expect(tuzakHedefi(["a", "b", "c"], "c", false)).toBe("a");
     expect(tuzakHedefi(["a", "b", "c"], "a", true)).toBe("c");
     expect(tuzakHedefi(["a", "b", "c"], "b", false)).toBeNull();
     expect(tuzakHedefi(["a", "b"], "dışarı", false)).toBe("a");
     expect(tsxDosyalari("src").filter((f) => !f.endsWith("diyalog.tsx") && oku(f).includes("<dialog"))).toEqual([]);
+  });
+
+  describe("ModalPencere: yerleşik kapanış ile close olayı arasına render girerse", () => {
+    /** Sahte <dialog>: showModal / close ve sayaçlar (close olayı tarayıcıda sonraki görevde gelir). */
+    const sahteDialog = () => {
+      const d = { open: false, acilma: 0, kapanma: 0, showModal: () => {}, close: () => {} };
+      d.showModal = () => {
+        d.open = true;
+        d.acilma++;
+      };
+      d.close = () => {
+        d.open = false;
+        d.kapanma++;
+      };
+      return d;
+    };
+
+    /**
+     * ModalPencere'nin effect düzeni: ref'ler her render'da yazılır; acikligiUygula yalnızca `acik` değişince çalışır
+     * (bağımlılıklar [acik, tarayicida]); close olayında kapanisOlayi.
+     */
+    async function modal(acik: boolean, onKapanisIstegi?: (n: "esc") => void) {
+      const { acikligiUygula, kapanisOlayi } = await import("@/components/arayuz/diyalog");
+      const d = sahteDialog();
+      const ref = { acik, onKapat: () => {}, onKapanisIstegi };
+      let oncekiAcik: boolean | null = null;
+      const render = (p: { acik: boolean; onKapat: () => void }) => {
+        ref.acik = p.acik;
+        ref.onKapat = p.onKapat;
+        if (p.acik !== oncekiAcik) {
+          oncekiAcik = p.acik;
+          acikligiUygula(d, p.acik);
+        }
+      };
+      const closeOlayi = () => kapanisOlayi(d, ref);
+      return { d, render, closeOlayi };
+    }
+
+    it("arka plan / Esc: araya giren render (satır içi yeni onKapat) pencereyi yeniden açmaz", async () => {
+      const kapatildi: number[] = [];
+      let acik = true;
+      const m = await modal(true);
+      const onKapat = () => {
+        kapatildi.push(1);
+        acik = false;
+      };
+      m.render({ acik, onKapat });
+      expect(m.d).toMatchObject({ open: true, acilma: 1 });
+      // Tarayıcı kapatır (pencereDisinaTiklaninca → close() ya da Esc); close olayı henüz gelmedi.
+      m.d.close();
+      // Araya render girer: üstteki onClick state değiştirdi ya da gelen kutusu yenilendi; onKapat yeni fonksiyon.
+      m.render({ acik, onKapat: () => onKapat() });
+      m.render({ acik, onKapat: () => onKapat() });
+      expect(m.d).toMatchObject({ open: false, acilma: 1 });
+      // close olayı: onKapat çağrılır, pencere açılmaz; üst bileşen acik=false verir.
+      expect(m.closeOlayi()).toBe("kapandi");
+      expect(kapatildi).toEqual([1]);
+      m.render({ acik, onKapat });
+      expect(m.d).toMatchObject({ open: false, acilma: 1 });
+    });
+
+    it("normal kapanış (acik=false) ikinci kez onKapat çağırmaz, yeniden açmaz", async () => {
+      let cagri = 0;
+      const m = await modal(true);
+      m.render({ acik: true, onKapat: () => cagri++ });
+      m.render({ acik: false, onKapat: () => cagri++ });
+      expect(m.d).toMatchObject({ open: false, kapanma: 1 });
+      expect(m.closeOlayi()).toBe("kapandi");
+      expect(cagri).toBe(0);
+      expect(m.d.acilma).toBe(1);
+    });
+
+    it("onKapanisIstegi verilmişse cancel'sız kapanışta yeniden açılır, karar Esc olarak çağırana gider", async () => {
+      const istekler: string[] = [];
+      const m = await modal(true, (n) => istekler.push(n));
+      m.render({ acik: true, onKapat: () => {} });
+      m.d.close();
+      m.render({ acik: true, onKapat: () => {} });
+      expect(m.d.open).toBe(false);
+      expect(m.closeOlayi()).toBe("yeniden-acildi");
+      expect(m.d).toMatchObject({ open: true, acilma: 2 });
+      expect(istekler).toEqual(["esc"]);
+    });
+
+    it("kaynak: aç/kapat effect'i yalnızca [acik, tarayicida]; ref'ler bağımlılıksız effect'te", () => {
+      const d = oku("src/components/arayuz/diyalog.tsx");
+      const ac = d.slice(d.indexOf("acikligiUygula(d, acik);"));
+      expect(ac.slice(0, ac.indexOf("]);") + 3)).toMatch(/\}, \[acik, tarayicida\]\);$/);
+      expect(d).toMatch(/useEffect\(\(\) => \{\n\s+acikRef\.current = props\.acik;\n\s+kapatRef\.current = props\.onKapat;\n\s+kapanisRef\.current = props\.onKapanisIstegi;\n\s+donus\.current = props\.donus;\n\s+\}\);/);
+      expect(d).not.toContain("props.onKapat, props.onKapanisIstegi]");
+    });
   });
 });
 
