@@ -6,7 +6,7 @@
 // Yazma alanında ataşın yanında emoji seçici: emoji imlecin olduğu yere eklenir (emoji-secici).
 // Dosya gönderme (ekler.tsx): ataş menüsü, sürükle-bırak, yapıştırma; her dosya ayrı mesaj, açıklama ilkine. Bir mesajın
 // "Yanıtla"sı gönderimde context.message_id olur; alıntı kutusu gelen ve giden yanıtlarda görünür. Gönderilemeyen medya
-// mesajında "Tekrar dene".
+// mesajında "Tekrar dene". Sohbetteki görsele tıklayınca fotoğraf görüntüleyici açılır (gorsel-goruntuleyici.tsx).
 // Liste süzgeci (numara, Açık / Kapalı, atama, çipler; arama hariç) adreste ve kullanıcı + çalışma alanı başına tercih
 // olarak tutulur (lib/liste-tercihi): adreste süzgeç yoksa kayıtlı tercih uygulanır. Çipler (Okunmamış, Cevap bekleyen,
 // Teklif / ilgi, Penceresi kapanmak üzere, RET verenler) birlikte kullanılabilir; telefonda yatay kayar.
@@ -65,7 +65,9 @@ import { GELEN_KUTUSU_TERCIH_ALANLARI, tarayiciDeposu, tercihAnahtari, tercihOku
 import { IYS_KAPALI_UYARISI } from "@/lib/mesajlasma";
 import { degiskenAnahtari, SABLON_KATEGORI_ADLARI, sablonMetni } from "@/lib/whatsapp-api";
 import type { Degisiklikler, GonderimSonucu, SohbetAyrintisi, SohbetListesi } from "@/server/servisler/gelen-kutusu";
+import { galeriOgeleri, yeniSekmeIstegi } from "@/lib/gorsel-goruntuleyici";
 import { EkDugmesi, ekGonder, EkSeridi, panoDosyalari, useEkler } from "./ekler";
+import { GorselGoruntuleyici } from "./gorsel-goruntuleyici";
 import { HazirCevapSecici } from "./hazir-cevap-secici";
 import { NumaraliMetin } from "./yonlendirme";
 
@@ -597,6 +599,12 @@ function SohbetEkrani(props: {
   const [eskiler, setEskiler] = useState<SohbetMesajiDto[]>([]);
   const [dahaEski, setDahaEski] = useState(a.dahaEski);
   const mesajlar = useMemo(() => mesajlariBirlestir(eskiler, a.mesajlar), [eskiler, a.mesajlar]);
+  // Fotoğraf görüntüleyici: sohbette yüklü, indirilmiş görseller arasında gezinir.
+  const galeri = useMemo(() => galeriOgeleri(mesajlar, { ad: s.ad, telefon: s.telefon }), [mesajlar, s.ad, s.telefon]);
+  const [goruntulenen, setGoruntulenen] = useState<{ medyaId: string; donus: HTMLElement | null } | null>(null);
+  const gorselAc = useCallback((medyaId: string, donus: HTMLElement) => setGoruntulenen({ medyaId, donus }), []);
+  const goruntuleyiciKapat = useCallback(() => setGoruntulenen(null), []);
+  const goruntuleyiciGec = useCallback((medyaId: string) => setGoruntulenen((g) => (g ? { ...g, medyaId } : g)), []);
   // Mesaj listesi kendi kabında kayar. Yeni mesaj gelince (ya da gönderilince) en alta inilir; görseller sonradan
   // yüklenip yüksekliği büyütünce kullanıcı alttaysa altta kalınır (önceden yalnızca bir kez scrollIntoView
   // yapılıyordu ve görsel yüklenince yeni ileti yarım kalıyordu). Yukarı kaydırıp eski mesaj okuyan kullanıcı bozulmaz.
@@ -754,9 +762,19 @@ function SohbetEkrani(props: {
               onYanitla={yanitlanabilir ? setYanitlanan : undefined}
               onTekrar={tekrarDene}
               onMedyaTekrar={medyayiTekrarDene}
+              onGorselAc={gorselAc}
             />
           ))}
         </div>
+        {goruntulenen && (
+          <GorselGoruntuleyici
+            ogeler={galeri}
+            medyaId={goruntulenen.medyaId}
+            donus={goruntulenen.donus}
+            onGec={goruntuleyiciGec}
+            onKapat={goruntuleyiciKapat}
+          />
+        )}
 
         <PencereDurumCubugu durum={pencere} />
         <YazmaAlani
@@ -958,7 +976,18 @@ function gonderGorunsun(form: HTMLFormElement | null) {
 }
 
 /** Gelen fotoğraf (satır içi), ses ve video (oynatıcı) ve belge (indirme bağlantısı); indirilemediyse nedeni. */
-function MedyaGosterimi({ medya, tur, onTekrar }: { medya: MedyaDto; tur: SohbetMesajiDto["tur"]; onTekrar?: (medyaId: string) => Promise<void> }) {
+function MedyaGosterimi({
+  medya,
+  tur,
+  onTekrar,
+  onGorselAc,
+}: {
+  medya: MedyaDto;
+  tur: SohbetMesajiDto["tur"];
+  onTekrar?: (medyaId: string) => Promise<void>;
+  /** Görsele tıklama: görüntüleyici (Ctrl / Cmd / Shift / orta tuş yeni sekmede açar). */
+  onGorselAc?: (medyaId: string, donus: HTMLElement) => void;
+}) {
   const adres = `/api/medya/${medya.id}`;
   const ad = MESAJ_TUR_ADLARI[tur];
   const [deneniyor, setDeneniyor] = useState(false);
@@ -995,7 +1024,19 @@ function MedyaGosterimi({ medya, tur, onTekrar }: { medya: MedyaDto; tur: Sohbet
   }
   if (medya.gorunum === "gorsel") {
     return (
-      <a href={adres} target="_blank" rel="noopener" className="mb-1 block" title="Büyük boyutta aç">
+      <a
+        href={adres}
+        target="_blank"
+        rel="noopener"
+        className="mb-1 block"
+        title="Büyük boyutta aç"
+        aria-label={`${ad}: büyük boyutta aç`}
+        onClick={(e) => {
+          if (!onGorselAc || yeniSekmeIstegi(e)) return;
+          e.preventDefault();
+          onGorselAc(medya.id, e.currentTarget);
+        }}
+      >
         {/* eslint-disable-next-line @next/next/no-img-element -- oturumlu API'den gelen dosya; next/image optimizasyonu kullanılmaz */}
         <img src={adres} alt={ad} loading="lazy" className="max-h-72 max-w-full rounded-md" />
       </a>
@@ -1126,6 +1167,7 @@ function Balon({
   onYanitla,
   onTekrar,
   onMedyaTekrar,
+  onGorselAc,
 }: {
   m: SohbetMesajiDto;
   sohbetId: string;
@@ -1134,6 +1176,7 @@ function Balon({
   onYanitla?: (m: SohbetMesajiDto) => void;
   onTekrar: (m: SohbetMesajiDto) => Promise<void>;
   onMedyaTekrar: (medyaId: string) => Promise<void>;
+  onGorselAc?: (medyaId: string, donus: HTMLElement) => void;
 }) {
   const giden = m.yon === "giden";
   const etiket = kaynakEtiketi(m);
@@ -1147,7 +1190,7 @@ function Balon({
         {etiket && <div className="mb-0.5 text-xs font-semibold text-ana-koyu">{etiket}</div>}
         {m.yanit && <Alinti yanit={m.yanit} giden={giden} kisi={kisi} />}
         {m.medya ? (
-          <MedyaGosterimi medya={m.medya} tur={m.tur} onTekrar={onMedyaTekrar} />
+          <MedyaGosterimi medya={m.medya} tur={m.tur} onTekrar={onMedyaTekrar} onGorselAc={onGorselAc} />
         ) : (
           medya && (
             <div className="mb-1 rounded-md bg-segment px-2 py-1 text-xs text-metin-ikincil">

@@ -58,6 +58,9 @@ const YOLLAR = {
     </>
   ),
   yanitla: <path d="M10 8L4 13l6 5M4 13h10a6 6 0 0 1 6 6" />,
+  indir: <path d="M12 4v11M7 10l5 5 5-5M5 20h14" />,
+  onceki: <path d="M15 5l-7 7 7 7" />,
+  sonraki: <path d="M9 5l7 7-7 7" />,
   kilit: (
     <>
       <rect x="5" y="11" width="14" height="10" rx="2" />

@@ -35,3 +35,35 @@
 - [x] `npm run test`: 1094 geçti, 7 atlandı (85 dosya geçti, 1 atlandı).
 - [x] `npm run lint`: hata yok.
 - [x] `npm run typecheck`: geçti.
+
+---
+
+# Gelen kutusu: fotoğraf görüntüleyici ve göndermeden önce düzenleme
+
+Kod değişikliği; commit yok, paket kurulmadı, migration yok. Veritabanı dosyaları açılmadı.
+
+Kararlar (kullanıcı onayı): çoklu görselde tek düzenleme ekranı + küçük resim şeridi; "Düzenlemeden gönder" de JPEG'e
+çevirir (EXIF/konum silinir, uzun kenar ≤ 2048 px); 5 MB üstü görsel düzenleyicide açılır, sınır çıktıya uygulanır.
+Orijinali dönüştürmeden göndermek için "Belge olarak gönder" (belge kuralları uygulanır).
+
+## Aşama 1: Görüntüleyici
+
+- [x] Saf hesaplar (`src/lib/gorsel-goruntuleyici.ts`): ekrana sığdırma, noktada yakınlaştırma (1x–4x), kaydırma
+  sınırı, çift dokunma (1x ↔ 2.5x), tekerlek, hareket (yana geçiş, aşağı kapat), galeri (yalnızca indirilmiş görsel),
+  yeni sekme isteği.
+- [x] Bileşen (`src/app/(app)/gelen-kutusu/gorsel-goruntuleyici.tsx`): sayaç, gönderen, tarih, İndir, Kapat, ‹ ›, ← / →,
+  Esc; iPhone için yalnızca görüntüleyicide `touch-action: none` ve `gesture*` engeli (viewport değişmedi); açıkken sayfa
+  kaymaz; `motion-reduce`. Görsel bağlantısı korunur: Ctrl / Cmd / orta tuş yeni sekmede açar.
+- [x] Proje kuralı (tek modal, elle `<dialog>` yok): `components/arayuz/diyalog.tsx` içinde ortak çekirdek
+  `ModalPencere`; `Diyalog` ve görüntüleyici bunu kullanır. Ek: pencere açıkken bileşen kaldırılırsa da odak geri döner.
+- [x] Testler (`tests/gorsel-goruntuleyici.test.ts`, 11 test).
+- [x] `npm run test`: 88 dosya, 1123 test geçti. Lint ve typecheck temiz.
+
+Aşama 1 tamam.
+
+Not: "Belge olarak gönder" şu an yok. Sunucu türü dosya adı ve içerikten belirliyor; JPEG/PNG her zaman görsel gider,
+belge listesinde görsel uzantısı yok. Aşama 2'de eklenecek.
+
+## Aşama 2: Göndermeden önce düzenleme
+
+- [ ] Saf hesaplar, düzenleyici, "Belge olarak gönder", testler.
