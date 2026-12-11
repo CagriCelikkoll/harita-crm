@@ -6,12 +6,20 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { Diyalog } from "@/components/arayuz/diyalog";
 import { Dugme } from "@/components/arayuz/dugme";
+import { OnayKutusu } from "@/components/arayuz/onay-kutusu";
 import { apiIstek } from "@/lib/api-istemci";
 import { sayiYaz } from "@/lib/bicim";
 import type { CopKaydi } from "@/server/repo/cop-kutusu";
 import type { CopSohbeti } from "@/server/repo/gelen-kutusu";
 
 type Etki = { kayit: number; kampanyali: number; sohbetli: number; retli: number };
+
+/** Sayfadaki "tümünü seç": hiç seçim yoksa boş, bir kısmı seçiliyse ara durum, hepsi seçiliyse dolu. */
+export function tumunuSecDurumu(secili: number, sayfa: number): "bos" | "kismi" | "dolu" {
+  if (secili <= 0 || sayfa <= 0) return "bos";
+  if (secili >= sayfa) return "dolu";
+  return "kismi";
+}
 
 export function CopKutusuEkrani(props: { toplam: number; sayfa: number; sayfaSayisi: number; kayitlar: CopKaydi[]; sohbetler: CopSohbeti[] }) {
   const router = useRouter();
@@ -33,7 +41,11 @@ export function CopKutusuEkrani(props: { toplam: number; sayfa: number; sayfaSay
     router.refresh();
   }
 
-  if (!props.toplam && !props.sohbetler.length) return <p className="text-sm text-soluk">Çöp kutusu boş.</p>;
+  const kayitVar = props.toplam > 0;
+  const sohbetVar = props.sohbetler.length > 0;
+  if (!kayitVar && !sohbetVar) {
+    return <p className="text-sm text-soluk">Çöp kutusu boş. Silinen kayıtlar ve sohbetler burada 30 gün saklanır.</p>;
+  }
 
   async function geriYukle() {
     setMesgul(true);
@@ -66,20 +78,10 @@ export function CopKutusuEkrani(props: { toplam: number; sayfa: number; sayfaSay
     router.refresh();
   }
 
-  const tumu = props.kayitlar.length > 0 && props.kayitlar.every((k) => secili.has(k.id));
+  const sayfadaSecili = props.kayitlar.filter((k) => secili.has(k.id)).length;
+  const tumu = tumunuSecDurumu(sayfadaSecili, props.kayitlar.length);
   return (
-    <div className="space-y-3">
-      <div className="flex flex-wrap items-center gap-2">
-        <span className="text-sm">
-          {sayiYaz(props.toplam)} kayıt · {sayiYaz(secili.size)} seçili
-        </span>
-        <Dugme disabled={!secili.size || mesgul} onClick={() => void geriYukle()}>
-          Geri yükle
-        </Dugme>
-        <Dugme tur="tehlike" disabled={!secili.size || mesgul} onClick={() => void kaliciAc()}>
-          Kalıcı sil
-        </Dugme>
-      </div>
+    <div className="space-y-6">
       {bilgi && (
         <p role="status" className="text-sm">
           {bilgi}
@@ -90,14 +92,32 @@ export function CopKutusuEkrani(props: { toplam: number; sayfa: number; sayfaSay
           {hata}
         </p>
       )}
+      <section className="space-y-3">
+        <h2 className="text-sm font-semibold">Kayıtlar</h2>
+        {kayitVar ? (
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="text-sm">
+              {sayiYaz(props.toplam)} kayıt · {sayiYaz(secili.size)} seçili
+            </span>
+            <Dugme disabled={!secili.size || mesgul} onClick={() => void geriYukle()}>
+              Geri yükle
+            </Dugme>
+            <Dugme tur="tehlike" disabled={!secili.size || mesgul} onClick={() => void kaliciAc()}>
+              Kalıcı sil
+            </Dugme>
+          </div>
+        ) : (
+          <p className="text-sm text-soluk">Çöp kutusunda kayıt yok.</p>
+        )}
+      {kayitVar && (
       <table className="kart w-full text-left text-sm">
         <thead className="text-soluk">
           <tr>
             <th className="py-1 pr-3 font-normal">
-              <input
-                type="checkbox"
-                aria-label="Sayfadakilerin tümünü seç"
-                checked={tumu}
+              <OnayKutusu
+                etiket="Sayfadakilerin tümünü seç"
+                checked={tumu === "dolu"}
+                belirsiz={tumu === "kismi"}
                 onChange={(e) => setSecili(e.target.checked ? new Set(props.kayitlar.map((k) => k.id)) : new Set())}
               />
             </th>
@@ -133,9 +153,20 @@ export function CopKutusuEkrani(props: { toplam: number; sayfa: number; sayfaSay
           ))}
         </tbody>
       </table>
-      {props.sohbetler.length > 0 && (
-        <section className="space-y-2">
-          <h2 className="text-sm font-semibold">Sohbetler</h2>
+      )}
+        {kayitVar && props.sayfaSayisi > 1 && (
+          <nav className="flex gap-3 text-sm" aria-label="Sayfalar">
+            {props.sayfa > 1 && <Link href={`?sayfa=${props.sayfa - 1}`}>Önceki</Link>}
+            <span>
+              {props.sayfa} / {props.sayfaSayisi}
+            </span>
+            {props.sayfa < props.sayfaSayisi && <Link href={`?sayfa=${props.sayfa + 1}`}>Sonraki</Link>}
+          </nav>
+        )}
+      </section>
+      <section className="space-y-2">
+        <h2 className="text-sm font-semibold">Sohbetler</h2>
+        {sohbetVar ? (
           <table className="kart w-full text-left text-sm">
             <thead className="text-soluk">
               <tr>
@@ -162,17 +193,10 @@ export function CopKutusuEkrani(props: { toplam: number; sayfa: number; sayfaSay
               ))}
             </tbody>
           </table>
-        </section>
-      )}
-      {props.sayfaSayisi > 1 && (
-        <nav className="flex gap-3 text-sm" aria-label="Sayfalar">
-          {props.sayfa > 1 && <Link href={`?sayfa=${props.sayfa - 1}`}>Önceki</Link>}
-          <span>
-            {props.sayfa} / {props.sayfaSayisi}
-          </span>
-          {props.sayfa < props.sayfaSayisi && <Link href={`?sayfa=${props.sayfa + 1}`}>Sonraki</Link>}
-        </nav>
-      )}
+        ) : (
+          <p className="text-sm text-soluk">Çöp kutusunda sohbet yok.</p>
+        )}
+      </section>
       <Diyalog
         acik={pencere}
         onKapat={() => setPencere(false)}
