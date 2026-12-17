@@ -374,6 +374,36 @@ sudo -u harita -H bash -c 'cd /opt/harita-crm && npm run sifre-sifirla -- kullan
 
 Komut yöneticiler dahil herkese 14 karakterlik rastgele geçici şifre üretir, yalnızca bu çıktıda bir kez yazar, tüm oturumları kapatır ve ilk girişte yeni şifre ister. Şifre loga ve denetim kaydına yazılmaz. Denetim kaydında "sunucudan sıfırlandı" yazar. E-posta kayıtlı değilse komut hata verir ve hiçbir şey değiştirmez.
 
+## Çalışma alanını tamamen silme
+
+Müşteri ayrıldığında ya da verisinin silinmesini istediğinde. **Geri alınamaz**; yalnızca yedekten geri yüklenebilir
+(bu da o andan sonraki bütün alanların verisini geri sarar). Sunucuda SSH ile, uygulama kullanıcısı olarak:
+
+```bash
+sudo -u harita -H bash -c 'cd /opt/harita-crm && npm run alan-sil -- <slug>'
+```
+
+Slug, istatistik ve kota komutlarındakiyle aynıdır (`tenants.slug`). Komut sırasıyla:
+
+1. Silinecekleri sayar ve yazar: kayıt ve sohbet (çöptekiler dahil, ayrıca çöptekiler), mesaj, medya kaydı ve diskteki
+   medya dosyası, üye, kampanya, WhatsApp şablonu ve bağlantısı, şifreli sağlayıcı anahtarı, denetim kaydı, davet,
+   silinecek ve kalacak kullanıcı hesabı. Çıktıda kişisel veri yoktur.
+2. Onay için slug'ı yeniden yazmanızı ister. Başka bir şey yazılırsa hiçbir şey silinmez.
+3. `npm run yedek` ile aynı günlük yedeği alır (`YEDEK_KLASORU`, canlıda `/var/backups/harita-crm`). Yedek alınamazsa
+   hiçbir şey silinmez.
+4. Tek işlemde siler: `tenant_id` sütunu olan bütün tablolardaki satırlar (kayıtlar, sohbetler, mesajlar, medya
+   kayıtları, kampanyalar ve gönderim kuyruğu, şablonlar, WhatsApp bağlantıları ve şifreli anahtarlar, denetim
+   kayıtları, davetler, üyelikler …) ve çalışma alanının kendisi. Ardından `<medya klasörü>/<alan kimliği>/` altındaki
+   dosyaları siler.
+5. Yalnızca bu alana üye olan kullanıcı hesaplarını (oturum ve giriş bilgileriyle) siler. Başka bir alana da üye olan
+   hesaba dokunulmaz; o kişiye bu alanda verilmiş geçici şifre isteği sürer.
+6. Doğrulama: her tabloda o alana ait kalan satırı, silinen hesapları ve medya dosyalarını sayıp yazar. Hepsi 0 ise
+   `Tamam: çalışma alanına ait hiçbir satır ve dosya kalmadı.` yazar; değilse çıkış kodu 1'dir.
+
+Web ve işçi çalışırken kullanılabilir. Silme sırasında o alana indirilmekte olan bir medya dosyası kalırsa günlük
+bakım onu artakalan dosya olarak siler. Silinen alanın verisi eski günlük yedeklerde ve şifreli dış kopyada saklama
+süresi dolana kadar (14 gün / 8 arşiv) durur.
+
 ## 15. WhatsApp: önce tek numara
 
 Canlıya **tek numarayla** çıkılır; diğer iki numara sonra taşınır.

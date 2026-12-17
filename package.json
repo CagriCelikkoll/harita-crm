@@ -20,6 +20,7 @@
     "sifre-sifirla": "tsx scripts/sifre-sifirla.ts",
     "kullanim": "tsx scripts/kullanim.ts",
     "istatistik": "tsx scripts/istatistik.ts",
+    "alan-sil": "tsx scripts/alan-sil.ts",
     "hazirlik": "tsx scripts/hazirlik.ts",
     "sinir": "tsx scripts/sinir.ts",
     "osm:deneme": "tsx scripts/osm-deneme.ts",
