@@ -15,6 +15,9 @@ export const DENETIM_KAYIT_GERI_YUKLEME = "kayit_geri_yukleme";
 export const DENETIM_KAYIT_KALICI_SILME = "kayit_kalici_silme";
 export const DENETIM_ICE_AKTARMA_GERI_AL = "ice_aktarma_geri_al";
 
+/** Kayıtlar > Dışa aktar (repo/kayit-disa-aktarma.ts yazar). Değer: "tum" ya da "ret"; açıklamada satır sayısı. */
+export const DENETIM_KAYIT_DISA_AKTARMA = "kayit_disa_aktarma";
+
 /** Yöneticinin üyeye geçici şifre tanımlaması (repo/calisma-alani.ts uyeyeGeciciSifreTanimla yazar). */
 export const DENETIM_GECICI_SIFRE = "uye_gecici_sifre";
 

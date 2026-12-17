@@ -4,6 +4,7 @@
 //  - ?bicim=google: Google Kişiler'in içe aktarabildiği CSV (yeni biçim, virgül, UTF-8 BOM). Yalnızca yönetici;
 //    dışa aktarılan her kaydın geçmişine olay yazılır.
 import { ALICI_TURU_ADLARI } from "@/lib/mesajlasma";
+import { csvHucre } from "@/lib/kayit-disa-aktarma";
 import { kayitFiltresiCoz } from "@/lib/kayit-filtresi";
 import { ILETI_IZNI_ADLARI, INCELEME_ADLARI, KAYIT_DURUM_ADLARI, KAYIT_KAYNAK_ADLARI } from "@/lib/sabitler";
 import { yasak, yetkisiz } from "@/server/api-yardimci";
@@ -31,11 +32,7 @@ const SUTUNLAR = [
   "Güncelleme tarihi",
 ] as const;
 
-function hucre(deger: unknown) {
-  let s = String(deger ?? "");
-  if (/^[=+\-@\t\r]/.test(s)) s = `'${s}`; // Excel formül enjeksiyonuna karşı
-  return /[;"\r\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
-}
+const hucre = csvHucre; // Excel formül enjeksiyonuna karşı
 
 const indirme = (govde: string, ad: string) =>
   new Response(govde, {

@@ -126,6 +126,24 @@ export default async function KayitlarSayfasi({ searchParams }: PageProps<"/kayi
             <Link href="/kayitlar/cop-kutusu" className="dugme">
               Çöp kutusu
             </Link>
+            {/* Yalnızca yönetici (uç da denetler); her indirme denetim kaydına yazılır. */}
+            <AcilirPanel
+              dugme="Dışa aktar"
+              panelSinifi="absolute right-0 z-20 mt-2 w-[min(320px,calc(100vw-2rem))] rounded-kart border border-kenar bg-white p-4 shadow-yukselti"
+            >
+              <div className="flex flex-col gap-2 text-sm">
+                <a href="/api/kayitlar/disa-aktar/yonetici?tur=tum" download className="text-ana underline">
+                  Tüm kayıtlar (CSV)
+                </a>
+                <a href="/api/kayitlar/disa-aktar/yonetici?tur=ret" download className="text-ana underline">
+                  Yalnızca RET olanlar (CSV)
+                </a>
+                <p className="text-xs text-soluk">
+                  Çöptekiler hariç. Google&apos;dan gelen bilgiler dosyada yer almaz; yalnızca place_id. Her indirme denetim kaydına
+                  yazılır.
+                </p>
+              </div>
+            </AcilirPanel>
           </>
         )}
         <Link href="/kayitlar/ice-aktar" className="dugme">

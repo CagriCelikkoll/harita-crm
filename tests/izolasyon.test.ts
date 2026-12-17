@@ -32,6 +32,7 @@ import * as hazirCevaplar from "@/server/repo/hazir-cevaplar";
 import * as pushAbonelikleri from "@/server/repo/push-abonelikleri";
 import * as kampanyaGorselleri from "@/server/repo/kampanya-gorselleri";
 import * as denetim from "@/server/repo/denetim";
+import * as kayitDisaAktarma from "@/server/repo/kayit-disa-aktarma";
 import { adresOzeti } from "@/server/messaging/adres";
 import * as kayitlar from "@/server/repo/kayitlar";
 import * as konumlar from "@/server/repo/konumlar";
@@ -541,6 +542,18 @@ const denetimTestleri: Record<keyof typeof denetim, () => void> = {
   denetimKayitlariListele: () => {
     expect(denetim.denetimKayitlariListele(A).map((d) => d.id)).not.toContain(bDenetim.id);
     expect(denetim.denetimKayitlariListele(A, { olay: "iys_kontrolu" }).map((d) => d.id)).not.toContain(bDenetim.id);
+  },
+};
+
+const kayitDisaAktarmaTestleri: Record<keyof typeof kayitDisaAktarma, () => void> = {
+  kayitlariDisaAktar: () => {
+    const placeIdler = (tur: "tum" | "ret") => kayitDisaAktarma.kayitlariDisaAktar(A, tur).map((k) => k.placeId);
+    for (const tur of ["tum", "ret"] as const) {
+      expect(placeIdler(tur)).not.toContain(B_PLACE);
+      expect(kayitDisaAktarma.kayitlariDisaAktar(A, tur).map((k) => k.isletmeAdi)).not.toContain("B Kişisi");
+    }
+    // Denetim kaydı yalnızca A'ya yazılır.
+    expect(denetim.denetimKayitlariListele(B, { olay: "kayit_disa_aktarma" })).toEqual([]);
   },
 };
 
@@ -1247,6 +1260,7 @@ const MODULLER = {
   "cop-kutusu": [copKutusu, copKutusuTestleri],
   "kampanya-gorselleri": [kampanyaGorselleri, kampanyaGorselTestleri],
   denetim: [denetim, denetimTestleri],
+  "kayit-disa-aktarma": [kayitDisaAktarma, kayitDisaAktarmaTestleri],
   taramalar: [taramalar, taramaTestleri],
   kayitlar: [kayitlar, kayitTestleri],
   olaylar: [olaylar, olayTestleri],
